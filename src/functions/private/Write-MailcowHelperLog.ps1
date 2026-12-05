@@ -62,7 +62,7 @@ function Write-MailcowHelperLog {
             break
         }
         "Information" {
-            Write-Information -MessageData $Message -InformationAction Continue
+            Write-Information -MessageData "INFO: $Message" -InformationAction Continue
             break
         }
         "Warning" {

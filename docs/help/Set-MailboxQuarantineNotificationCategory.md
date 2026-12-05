@@ -1,7 +1,7 @@
 ﻿---
 external help file: MailcowHelper-help.xml
 Module Name: MailcowHelper
-online version: https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotification.md
+online version: https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotificationCategory.md
 schema: 2.0.0
 ---
 
@@ -123,5 +123,5 @@ Email:      diko@admins-little-helper.de
 
 ## RELATED LINKS
 
-[https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotification.md](https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotification.md)
+[https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotificationCategory.md](https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotificationCategory.md)
 

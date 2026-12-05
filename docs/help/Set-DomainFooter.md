@@ -31,10 +31,25 @@ Set-MHDomainFooter -Identity "example.com" -HtmlFooter (Get-Content -Path "C:\Te
 This will read the content of the html file "C:\Temp\example-com-footer.html" and set it as footer for the domain "example.com"
 The footer will not be added on reply messages.
 
+### EXAMPLE 2
+```
+Set-MHDomainFooter -Identity "example.com" -PlainFooter (Get-Content -Path "C:\Temp\example-com-footer.txt")
+```
+
+This will read the content of the textfile "C:\Temp\example-com-footer.txt" and set it as footer for the domain "example.com"
+The footer will be added also to replay messages.
+
+### EXAMPLE 3
+```
+Set-MHDomainFooter -Identity "example.com" -HtmlFooter "" -PlainFooter "" -SkipFooterForReplies:$false
+```
+
+This will reset the domain wide footer for domain "example.com" to defaults (no footer at all).
+
 ## PARAMETERS
 
 ### -ExcludeMailbox
-One or more m address(es) to be excluded from the domain wide footer.
+One or more mail address(es) in the domain to be excluded from the domain wide footer.
 
 ```yaml
 Type: MailAddress[]

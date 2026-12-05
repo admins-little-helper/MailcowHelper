@@ -6,14 +6,11 @@ function Set-SyncJob {
     .DESCRIPTION
         Updates a sync job configuration on the mailcow server.
 
-    .PARAMETER JobId
+    .PARAMETER Id
         The ID number for the sync job to delete.
 
-    .PARAMETER Hostname
-        The hostname of the remote mail server from where to sync.
-
-    .PARAMETER Port
-        The IMAP port number on the remote mail server.
+    .PARAMETER SourceId
+        The ID number of the sync job source
 
     .PARAMETER Username
         The username for the login on the remote mail server.
@@ -46,7 +43,20 @@ function Set-SyncJob {
         Exclude objects (regex).
 
     .PARAMETER CustomParameter
-        Example: --some-param=xy --other-param=yx
+        Allowlisted imapsync options as a list of option/value pairs (must be an array).
+        'o' is the option name without leading dashes (see GET /api/v1/get/syncjob_options), 'v' the value.
+        The allowlist decides per option: true = a non-empty value is required,
+        false = flag without value (v must be empty), string = regular expression the whole value must match.
+        Options taking file paths are never allowed. Values are passed to imapsync as a single argument.
+
+    .PARAMETER Prio
+        Priority to run jobs.
+
+    .PARAMETER ResetLastRun
+        Resets last_run (job becomes due).
+
+    .PARAMETER ResetLastResult
+        Resets the last result.
 
     .PARAMETER DeleteDuplicatesOnDestination
         Delete duplicates on destination (--delete2duplicates). Default is enabled.
@@ -73,7 +83,9 @@ function Set-SyncJob {
         Enable or disable the sync job.
 
     .EXAMPLE
-        Set-MHSyncJob
+        Set-MHSyncJob -Id 3 -Interval 60
+
+        Sets sync job with id 3 to run every 60 minutes.
 
     .INPUTS
         System.Int32[]
@@ -96,14 +108,9 @@ function Set-SyncJob {
         [System.Int32]
         $Id,
 
-        [Parameter(Mandatory = $false, HelpMessage = "The hostname of the remote mail server from where to sync.")]
-        [System.String]
-        $Hostname,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The IMAP port number on the remote mail server.")]
-        [ValidateRange(1, 65535)]
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The ID number of the sync job source.")]
         [System.Int32]
-        $Port = 993,
+        $SourceId,
 
         [Parameter(Mandatory = $false, HelpMessage = "The username for the login on the remote mail server.")]
         [System.Net.Mail.MailAddress]
@@ -112,11 +119,6 @@ function Set-SyncJob {
         [Parameter(Mandatory = $false, HelpMessage = "The password for the login on the remote mail server.")]
         [System.Security.SecureString]
         $Password,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The type of encryption to use for the remote mail server.")]
-        [ValidateSet("TLS", "SSL", "PLAIN")]
-        [System.String]
-        $Encryption = "TLS",
 
         [Parameter(Mandatory = $false, HelpMessage = "Interval in minutes for checking the remote mailbox.")]
         [ValidateRange(0, 43800)]
@@ -151,9 +153,21 @@ function Set-SyncJob {
         [System.String]
         $ExcludeObjectsRegex = "(?i)spam|(?i)junk",
 
-        [Parameter(Mandatory = $false, HelpMessage = "Example: --some-param=xy --other-param=yx")]
-        [System.String]
+        [Parameter(Mandatory = $false, HelpMessage = "Allowlisted imapsync options as a list of option/value pairs")]
+        [PSObject[]]
         $CustomParameter,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Priority to run jobs.")]
+        [System.Byte]
+        $Prio,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Resets last_run (job becomes due).")]
+        [System.Management.Automation.SwitchParameter]
+        $ResetLastRun,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Resets the last result.")]
+        [System.Management.Automation.SwitchParameter]
+        $ResetLastResult,
 
         [Parameter(Mandatory = $false, Helpmessage = "Delete duplicates on destination (--delete2duplicates). Default is enabled.")]
         [System.Management.Automation.SwitchParameter]
@@ -207,20 +221,11 @@ function Set-SyncJob {
         }
 
         # Set values based on what was provided by parameters.
-        if ($PSBoundParameters.ContainsKey("Hostname")) {
-            $Body.attr.host1 = $Hostname.Trim()
-        }
-        if ($PSBoundParameters.ContainsKey("Port")) {
-            $Body.attr.port1 = $Port.ToString()
-        }
         if ($PSBoundParameters.ContainsKey("Username")) {
             $Body.attr.user1 = $Username.Address
         }
         if ($PSBoundParameters.ContainsKey("Password")) {
             $Body.attr.password1 = $Password | ConvertFrom-SecureString -AsPlainText
-        }
-        if ($PSBoundParameters.ContainsKey("Encryption")) {
-            $Body.attr.enc1 = $Encryption.ToUpper() # must be upper case, because otherwise "access_denied" is returned.
         }
         if ($PSBoundParameters.ContainsKey("Interval")) {
             $Body.attr.mins_interval = $Interval.ToString()
@@ -244,7 +249,16 @@ function Set-SyncJob {
             $Body.attr.subfolder2 = $TargetSubfolder.Trim()
         }
         if ($PSBoundParameters.ContainsKey("CustomParameter")) {
-            $Body.attr.custom_params = $CustomParameter.Trim()
+            $Body.attr.custom_params = $CustomParameter
+        }
+        if ($PSBoundParameters.ContainsKey("Prio")) {
+            $Body.attr.prio = $Prio
+        }
+        if ($PSBoundParameters.ContainsKey("ResetLastRun")) {
+            $Body.attr.last_run = if ($ResetLastRun.IsPresent) { "reset" }
+        }
+        if ($PSBoundParameters.ContainsKey("ResetLastResult")) {
+            $Body.attr.success = if ($ResetLastResult.IsPresent) { "reset" }
         }
         if ($PSBoundParameters.ContainsKey("Enable")) {
             $Body.attr.active = if ($Enable.IsPresent) { "1" } else { "0" }
@@ -273,6 +287,7 @@ function Set-SyncJob {
 
         if ($PSCmdlet.ShouldProcess("Update sync job id [$($Id -join ",")].", "Update")) {
             Write-MailcowHelperLog -Message "Updating sync job id [$($Id -join ",")]." -Level Information
+
             # Execute the API call.
             $InvokeMailcowApiRequestParams = @{
                 UriPath = $RequestUriPath

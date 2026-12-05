@@ -39,8 +39,14 @@ function Remove-Queue {
 
     if ($PSCmdlet.ShouldProcess("mail queue.", "Delete")) {
         Write-MailcowHelperLog -Message "Deleting all mails in the queue." -Level Warning
+
         # Execute the API call.
-        $Result = Invoke-MailcowApiRequest -UriPath $UriPath -Method Post -Body $Body
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
 
         # Return the result.
         $Result

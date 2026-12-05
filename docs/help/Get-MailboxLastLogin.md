@@ -13,8 +13,8 @@ Return information about the last login to one or more mailboxes.
 ## SYNTAX
 
 ```
-Get-MHMailboxLastLogin [-Identity] <MailAddress[]> [-Raw] [-ProgressAction <ActionPreference>]
- [<CommonParameters>]
+Get-MHMailboxLastLogin [-Identity] <MailAddress[]> [[-Days] <Int32>] [-Raw]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -30,6 +30,21 @@ Get-MHMailboxLastLogin -Identity "user123@example.com"
 Return the last login information for the user mailbox "user123@example.com".
 
 ## PARAMETERS
+
+### -Days
+The number of days consider.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 2
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
 
 ### -Identity
 The mail address for which to get information.
@@ -70,7 +85,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 2
+Position: 3
 Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False

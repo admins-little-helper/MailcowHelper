@@ -4,6 +4,7 @@
 
 - [Release Notes](#release-notes)
   - [Table of Contents](#table-of-contents)
+  - [Version 1.5.0 (2026-12-05)](#version-150-2026-12-05)
   - [Version 1.4.2 (2026-05-31)](#version-142-2026-05-31)
   - [Version 1.4.1 (2026-05-19)](#version-141-2026-05-19)
   - [Version 1.4.0 (2026-04-24)](#version-140-2026-04-24)
@@ -18,6 +19,69 @@
   - [Version 1.0.0 (2026-02-16)](#version-100-2026-02-16)
 
 See [README](README.md) for general information.
+
+## Version 1.5.0 (2026-12-05)
+
+Version 1.5.0 of the module mainly covers the changes implemented in the mailcow REST API introduced with update 2026-11.
+
+- Features
+  - New functions:
+    - Add-MHGroupImapPermission
+    - Add-MHGroupSogoPermission
+    - Clear-MHMailboxLoginHistory
+    - Clear-MHMailboxSogoProfile
+    - Get-MHApiKey
+    - Get-MHGlobalFilterPreset
+    - Get-MHGroup
+    - Get-MHGroupImapPermission
+    - Get-MHGroupMemberShip
+    - Get-MHGroupSogoPermission
+    - Get-MHIdentityLink 
+    - Get-MHIdentityProviderSyncStatus
+    - Get-MHMailboxAntiSpamPolicy
+    - Get-MHRspamdAction
+    - Get-MHSyncJobOption
+    - Get-MHSyncJobSetting
+    - Get-MHSyncJobSource
+    - Import-MHDkimKey
+    - Invoke-MHIdentityProviderSync
+    - Invoke-MHQuarantineItemAction
+    - Invoke-MHSyncJob
+    - Invoke-MHSyncJobTokenRefresh
+    - New-MHApiKey
+    - New-MHGroup
+    - New-MHMailboxAntiSpamPolicy
+    - New-MHSyncJobSource
+    - Remove-MHApiKey
+    - Remove-MHGroup
+    - Remove-MHGroupImapPermission
+    - Remove-MHGroupSogoPermission
+    - Remove-MHIdentityProviderConfig
+    - Remove-MHMailboxAntiSpamPolicy
+    - Remove-MHSyncJobSource
+    - Rename-MHIdentityLink
+    - Rename-MHMailbox
+    - Set-MHApiKey
+    - Set-MHGlobalQuarantineSetting
+    - Set-MHGroup
+    - Set-MHGroupImapPermission
+    - Set-MHGroupSogoPermission
+    - Set-MHSyncJobSetting
+    - Set-MHSyncJobSource
+    - Test-MHMHIdentityProvider
+    - Update-MHFail2BanUrl
+  - Updated functions
+    - Get-MHIdentityProvider
+    - Get-MHLog
+    - Get-MHMailbox
+    - Get-MHMailboxLastLogin
+    - Get-MHStatus
+    - Get-MHSyncJob
+    - New-MHSyncJob
+    - Set-MHSyncJob
+
+- Fix
+  - Some minor fixes.
 
 ## Version 1.4.2 (2026-05-31)
 

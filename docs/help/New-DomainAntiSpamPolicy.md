@@ -48,7 +48,7 @@ Accept wildcard characters: False
 ```
 
 ### -From
-The from email address or domain.
+The from email address, domain or pattern
 
 ```yaml
 Type: String

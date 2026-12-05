@@ -29,7 +29,7 @@ function Set-MailboxQuarantineNotificationCategory {
         Email:      diko@admins-little-helper.de
 
     .LINK
-        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotification.md
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotificationCategory.md
     #>
 
     [OutputType([PSCustomObject])]

@@ -13,7 +13,8 @@ Get information about all sync jobs on the mailcow server.
 ## SYNTAX
 
 ```
-Get-MHSyncJob [-IncludeLog] [-Raw] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Get-MHSyncJob [[-Identity] <MailAddress[]>] [-IncludeLog] [-Raw] [-ProgressAction <ActionPreference>]
+ [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -28,7 +29,29 @@ Get-MHSyncJob
 
 Returns all sync jobs.
 
+### EXAMPLE 2
+```
+Get-MHSyncJob -Identity user@domain.tld
+```
+
+Returns all sync jobs configured for user 'user@domain.tld'.
+
 ## PARAMETERS
+
+### -Identity
+The mail address of the mailbox for which to get information.
+
+```yaml
+Type: MailAddress[]
+Parameter Sets: (All)
+Aliases: Mailbox
+
+Required: False
+Position: 1
+Default value: None
+Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
 
 ### -IncludeLog
 Includes logs for each sync job.
@@ -39,7 +62,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 1
+Position: 2
 Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -69,7 +92,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 2
+Position: 3
 Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False

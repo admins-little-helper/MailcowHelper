@@ -79,7 +79,7 @@ function Get-AliasMail {
                     $RequestedIdentity = "All"
                 }
                 else {
-                    # Set the requsted identity to all mail addresses (String value) specified by parameter "Identity".
+                    # Set the requsted identity to a mail addresses (String value) specified by parameter "Identity".
                     $RequestedIdentity = foreach ($Item in $Identity) {
                         $Item.Address
                     }

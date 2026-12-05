@@ -13,10 +13,10 @@ Updates a sync job configuration on the mailcow server.
 ## SYNTAX
 
 ```
-Set-MHSyncJob [-Id] <Int32> [[-Hostname] <String>] [[-Port] <Int32>] [[-Username] <MailAddress>]
- [[-Password] <SecureString>] [[-Encryption] <String>] [[-Interval] <Int32>] [[-TargetSubfolder] <String>]
- [[-MaxAge] <Int32>] [[-MaxBytesPerSecond] <Int32>] [[-TimeoutRemoteHost] <Int32>]
- [[-TimeoutLocalHost] <Int32>] [[-ExcludeObjectsRegex] <String>] [[-CustomParameter] <String>]
+Set-MHSyncJob [-Id] <Int32> [-SourceId] <Int32> [[-Username] <MailAddress>] [[-Password] <SecureString>]
+ [[-Interval] <Int32>] [[-TargetSubfolder] <String>] [[-MaxAge] <Int32>] [[-MaxBytesPerSecond] <Int32>]
+ [[-TimeoutRemoteHost] <Int32>] [[-TimeoutLocalHost] <Int32>] [[-ExcludeObjectsRegex] <String>]
+ [[-CustomParameter] <PSObject[]>] [[-Prio] <Byte>] [-ResetLastRun] [-ResetLastResult]
  [-DeleteDuplicatesOnDestination] [-DeleteFromSourceWhenCompleted]
  [-DeleteMessagesOnDestinationThatAreNotOnSource] [-AutomapFolders] [-SkipCrossDuplicates] [-SubscribeAll]
  [-SimulateSync] [-Enable] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
@@ -29,8 +29,10 @@ Updates a sync job configuration on the mailcow server.
 
 ### EXAMPLE 1
 ```
-Set-MHSyncJob
+Set-MHSyncJob -Id 3 -Interval 60
 ```
+
+Sets sync job with id 3 to run every 60 minutes.
 
 ## PARAMETERS
 
@@ -51,15 +53,20 @@ Accept wildcard characters: False
 ```
 
 ### -CustomParameter
-Example: --some-param=xy --other-param=yx
+Allowlisted imapsync options as a list of option/value pairs (must be an array).
+'o' is the option name without leading dashes (see GET /api/v1/get/syncjob_options), 'v' the value.
+The allowlist decides per option: true = a non-empty value is required,
+false = flag without value (v must be empty), string = regular expression the whole value must match.
+Options taking file paths are never allowed.
+Values are passed to imapsync as a single argument.
 
 ```yaml
-Type: String
+Type: PSObject[]
 Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 14
+Position: 12
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -128,21 +135,6 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -Encryption
-The type of encryption to use for the remote mail server.
-
-```yaml
-Type: String
-Parameter Sets: (All)
-Aliases:
-
-Required: False
-Position: 6
-Default value: TLS
-Accept pipeline input: False
-Accept wildcard characters: False
-```
-
 ### -ExcludeObjectsRegex
 Exclude objects (regex).
 
@@ -152,29 +144,14 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 13
+Position: 11
 Default value: (?i)spam|(?i)junk
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -Hostname
-The hostname of the remote mail server from where to sync.
-
-```yaml
-Type: String
-Parameter Sets: (All)
-Aliases:
-
-Required: False
-Position: 2
-Default value: None
-Accept pipeline input: False
-Accept wildcard characters: False
-```
-
 ### -Id
-The ID number for the sync job to update.
+The ID number for the sync job to delete.
 
 ```yaml
 Type: Int32
@@ -197,7 +174,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 7
+Position: 5
 Default value: 20
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -212,7 +189,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 9
+Position: 7
 Default value: 0
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -228,7 +205,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 10
+Position: 8
 Default value: 0
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -243,23 +220,23 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 5
+Position: 4
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -Port
-The IMAP port number on the remote mail server.
+### -Prio
+Priority to run jobs.
 
 ```yaml
-Type: Int32
+Type: Byte
 Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 3
-Default value: 993
+Position: 13
+Default value: 0
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
@@ -275,6 +252,36 @@ Aliases: proga
 Required: False
 Position: Named
 Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -ResetLastResult
+Resets the last result.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -ResetLastRun
+Resets last_run (job becomes due).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
@@ -311,6 +318,21 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -SourceId
+The ID number of the sync job source
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: True
+Position: 2
+Default value: 0
+Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
+
 ### -SubscribeAll
 Subscribe all folders (--subscribeall).
 Default is enabled.
@@ -336,7 +358,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 8
+Position: 6
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -351,7 +373,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 12
+Position: 10
 Default value: 600
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -366,7 +388,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 11
+Position: 9
 Default value: 600
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -381,7 +403,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 4
+Position: 3
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
