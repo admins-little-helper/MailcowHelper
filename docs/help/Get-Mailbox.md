@@ -14,13 +14,13 @@ Return information about one or more mailboxes.
 
 ### Identity (Default)
 ```
-Get-MHMailbox [[-Identity] <MailAddress[]>] [[-Tag] <String[]>] [-Raw] [-ProgressAction <ActionPreference>]
- [<CommonParameters>]
+Get-MHMailbox [[-Identity] <MailAddress[]>] [[-Tag] <String[]>] [-Raw] [-Reduced]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ### Domain
 ```
-Get-MHMailbox [[-Domain] <String[]>] [[-Tag] <String[]>] [-Raw] [-ProgressAction <ActionPreference>]
+Get-MHMailbox [[-Domain] <String[]>] [[-Tag] <String[]>] [-Raw] [-Reduced] [-ProgressAction <ActionPreference>]
  [<CommonParameters>]
 ```
 
@@ -107,6 +107,21 @@ Accept wildcard characters: False
 
 ### -Raw
 Return the result in raw format as returned by Invoke-WebRequest.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 3
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Reduced
+Return the reduced result (not all property values).
 
 ```yaml
 Type: SwitchParameter

@@ -6,23 +6,17 @@ function New-SyncJob {
     .DESCRIPTION
         Add a new sync job for a mailbox.
 
-    .PARAMETER Mailbox
+    .PARAMETER Identity
         The mail address of the mailbox for which to create a sync job.
 
-    .PARAMETER Hostname
-        The hostname of the remote mail server from where to sync.
-
-    .PARAMETER Port
-        The IMAP port number on the remote mail server.
+    .PARAMETER SourceId
+        The ID number of the sync job source
 
     .PARAMETER Username
         The username for the login on the remote mail server.
 
     .PARAMETER Password
         The password for the login on the remote mail server.
-
-    .PARAMETER Encryption
-        The type of encryption to use for the remote mail server.
 
     .PARAMETER Interval
         Interval in minutes for checking the remote mailbox.
@@ -46,7 +40,11 @@ function New-SyncJob {
         Exclude objects (regex).
 
     .PARAMETER CustomParameter
-        Example: --some-param=xy --other-param=yx
+        Allowlisted imapsync options as a list of option/value pairs (must be an array).
+        o is the option name without leading dashes (see GET /api/v1/get/syncjob_options), v the value.
+        The allowlist decides per option: true = a non-empty value is required,
+        false = flag without value (v must be empty), string = regular expression the whole value must match.
+        Options taking file paths are never allowed. Values are passed to imapsync as a single argument.
 
     .PARAMETER DeleteDuplicatesOnDestination
         Delete duplicates on destination (--delete2duplicates). Default is enabled.
@@ -101,14 +99,9 @@ function New-SyncJob {
         [System.Net.Mail.MailAddress]
         $Identity,
 
-        [Parameter(Mandatory = $true, HelpMessage = "The hostname of the remote mail server from where to sync.")]
-        [System.String]
-        $Hostname,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The IMAP port number on the remote mail server.")]
-        [ValidateRange(1, 65535)]
+        [Parameter(Mandatory = $false, HelpMessage = "The ID number for the sync job source to use for the new sync job.")]
         [System.Int32]
-        $Port = 993,
+        $SourceId,
 
         [Parameter(Mandatory = $true, HelpMessage = "The username for the login on the remote mail server.")]
         [System.Net.Mail.MailAddress]
@@ -117,11 +110,6 @@ function New-SyncJob {
         [Parameter(Mandatory = $true, HelpMessage = "The password for the login on the remote mail server.")]
         [System.Security.SecureString]
         $Password,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The type of encryption to use for the remote mail server.")]
-        [ValidateSet("TLS", "SSL", "PLAIN")]
-        [System.String]
-        $Encryption = "TLS",
 
         [Parameter(Mandatory = $false, HelpMessage = "Interval in minutes for checking the remote mailbox.")]
         [ValidateRange(0, 43800)]
@@ -156,8 +144,8 @@ function New-SyncJob {
         [System.String]
         $ExcludeObjectsRegex = "(?i)spam|(?i)junk",
 
-        [Parameter(Mandatory = $false, HelpMessage = "Example: --some-param=xy --other-param=yx")]
-        [System.String]
+        [Parameter(Mandatory = $false, HelpMessage = "Allowlisted imapsync options as a list of option/value pairs")]
+        [PSObject[]]
         $CustomParameter,
 
         [Parameter(Mandatory = $false, Helpmessage = "Delete duplicates on destination (--delete2duplicates). Default is enabled.")]
@@ -207,11 +195,9 @@ function New-SyncJob {
             $Body = @{
                 # Set the values that are either mandatory parameters or have a default parameter value.
                 username            = $IdentityItem.Address
-                host1               = $Hostname
-                port1               = $Port.ToString()
+                source_id           = $SourceId
                 user1               = $Username.Address
                 password1           = $Password | ConvertFrom-SecureString -AsPlainText
-                enc1                = $Encryption.ToUpper() # must be upper case, because otherwise "access_denied" is returned.
                 mins_interval       = $Interval.ToString()
                 maxage              = $MaxAge.ToString()
                 maxbytespersecond   = $MaxBytesPerSecond.ToString()
@@ -235,7 +221,7 @@ function New-SyncJob {
                 $Body.subfolder2 = $TargetSubfolder.Trim()
             }
             if ($PSBoundParameters.ContainsKey("CustomParameter")) {
-                $Body.custom_params = $CustomParameter.Trim()
+                $Body.custom_params = $CustomParameter
             }
             if ($PSBoundParameters.ContainsKey("Enable")) {
                 $Body.active = if ($Enable.IsPresent) { "1" } else { "0" }

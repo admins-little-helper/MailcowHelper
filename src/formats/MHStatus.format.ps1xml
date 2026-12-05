@@ -142,6 +142,39 @@
             </TableControl>
         </View>
         <View>
+            <Name>MHStatusPublicIPDefaultView</Name>
+            <ViewSelectedBy>
+                <TypeName>MHStatusPublicIP</TypeName>
+            </ViewSelectedBy>
+            <TableControl>
+                <AutoSize />
+                <TableHeaders>
+                    <TableColumnHeader>
+                        <Label>IPv4</Label>
+                        <Alignment>Left</Alignment>
+                    </TableColumnHeader>
+                    <TableColumnHeader>
+                        <Label>IPv6</Label>
+                        <Alignment>Left</Alignment>
+                    </TableColumnHeader>
+
+                </TableHeaders>
+                <TableRowEntries>
+                    <TableRowEntry>
+                        <Wrap />
+                        <TableColumnItems>
+                            <TableColumnItem>
+                                <PropertyName>IPv4</PropertyName>
+                            </TableColumnItem>
+                            <TableColumnItem>
+                                <PropertyName>IPv6</PropertyName>
+                            </TableColumnItem>
+                        </TableColumnItems>
+                    </TableRowEntry>
+                </TableRowEntries>
+            </TableControl>
+        </View>
+        <View>
             <Name>MHStatusVersionDefaultView</Name>
             <ViewSelectedBy>
                 <TypeName>MHStatusVersion</TypeName>

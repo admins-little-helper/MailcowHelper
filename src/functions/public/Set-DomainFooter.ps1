@@ -16,7 +16,7 @@ function Set-DomainFooter {
         Footer in plain text format.
 
     .PARAMETER ExcludeMailbox
-        One or more m address(es) to be excluded from the domain wide footer.
+        One or more mail address(es) in the domain to be excluded from the domain wide footer.
 
     .PARAMETER SkipFooterForReplies
         Don't add footer on reply messages.
@@ -26,6 +26,17 @@ function Set-DomainFooter {
 
         This will read the content of the html file "C:\Temp\example-com-footer.html" and set it as footer for the domain "example.com"
         The footer will not be added on reply messages.
+
+    .EXAMPLE
+        Set-MHDomainFooter -Identity "example.com" -PlainFooter (Get-Content -Path "C:\Temp\example-com-footer.txt")
+
+        This will read the content of the textfile "C:\Temp\example-com-footer.txt" and set it as footer for the domain "example.com"
+        The footer will be added also to replay messages.
+
+    .EXAMPLE
+        Set-MHDomainFooter -Identity "example.com" -HtmlFooter "" -PlainFooter "" -SkipFooterForReplies:$false
+
+        This will reset the domain wide footer for domain "example.com" to defaults (no footer at all).
 
     .INPUTS
         System.String[]

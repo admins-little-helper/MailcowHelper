@@ -11,8 +11,20 @@ Locale: en-US
 {{ Fill in the Description }}
 
 ## MailcowHelper Cmdlets
+### [Add-MHGroupImapPermission](Add-MHGroupImapPermission.md)
+Add access permission to a mailbox via IMAP for a mailcow group.
+
+### [Add-MHGroupSogoPermission](Add-MHGroupSogoPermission.md)
+Adds permission to access a mailbox's calendar or contact folder for a mailcow group.
+
 ### [Clear-MHEasCache](Clear-MHEasCache.md)
 Clear the EAS (Exchange Active Sync) cache for one or more mailboxes.
+
+### [Clear-MHMailboxLoginHistory](Clear-MHMailboxLoginHistory.md)
+Deletes the login history of a mailbox.
+
+### [Clear-MHMailboxSogoProfile](Clear-MHMailboxSogoProfile.md)
+Deletes the SOGo data of a mailbox (profile, settings, calendars and address books).
 
 ### [Clear-MHQueue](Clear-MHQueue.md)
 Flush the current mail queue.
@@ -51,6 +63,9 @@ Get information about one ore more alias mail addresses.
 ### [Get-MHAliasTimeLimited](Get-MHAliasTimeLimited.md)
 Get information about all time-limited aliases (spam-alias) defined for a mailbox.
 
+### [Get-MHApiKey](Get-MHApiKey.md)
+Returns one or more API keys configurations defined on the mailcow server.
+
 ### [Get-MHAppPassword](Get-MHAppPassword.md)
 Get application-specific password settings for a mailbox.
 
@@ -78,14 +93,38 @@ Returns the fail2ban configuration of the mailcow server.
 ### [Get-MHForwardingHost](Get-MHForwardingHost.md)
 Returns the forwarding hosts configured in mailcow.
 
+### [Get-MHGlobalFilterPreset](Get-MHGlobalFilterPreset.md)
+Returns the example presets of the UI.
+
+### [Get-MHGroup](Get-MHGroup.md)
+Returns information about one or more mailcow groups.
+
+### [Get-MHGroupImapPermission](Get-MHGroupImapPermission.md)
+Returns information about IMAP permissions set for one or more mailcow groups.
+
+### [Get-MHGroupMemberShip](Get-MHGroupMemberShip.md)
+Returns information groups of which the specified user is a member of.
+
+### [Get-MHGroupSogoPermission](Get-MHGroupSogoPermission.md)
+Returns information about SOGo permissions set for one or more mailcow groups.
+
+### [Get-MHIdentityLink](Get-MHIdentityLink.md)
+Returns the status of the identity sync for a user.
+
 ### [Get-MHIdentityProvider](Get-MHIdentityProvider.md)
 Returns the identity provider configuration of the authentication source that is currently set in mailcow.
+
+### [Get-MHIdentityProviderSyncStatus](Get-MHIdentityProviderSyncStatus.md)
+Returns the status of the identity sync from the configured identity provider.
 
 ### [Get-MHLog](Get-MHLog.md)
 Get mailcow server logs of the specified type.
 
 ### [Get-MHMailbox](Get-MHMailbox.md)
 Return information about one or more mailboxes.
+
+### [Get-MHMailboxAntiSpamPolicy](Get-MHMailboxAntiSpamPolicy.md)
+Get blacklist or whitelist policies for a mailbox.
 
 ### [Get-MHMailboxLastLogin](Get-MHMailboxLastLogin.md)
 Return information about the last login to one or more mailboxes.
@@ -126,6 +165,9 @@ Returns information about the relay hosts configured in a mailcow.
 ### [Get-MHRoutingTransport](Get-MHRoutingTransport.md)
 Return transport map configuration.
 
+### [Get-MHRspamdAction](Get-MHRspamdAction.md)
+Returns how many messages Rspamd handled with each action.
+
 ### [Get-MHRspamdSetting](Get-MHRspamdSetting.md)
 Returns one or more Rspamd rules.
 
@@ -141,14 +183,38 @@ Returns status information for the specified area for a mailcow server.
 ### [Get-MHSyncJob](Get-MHSyncJob.md)
 Get information about all sync jobs on the mailcow server.
 
+### [Get-MHSyncJobOption](Get-MHSyncJobOption.md)
+Returns the allowed imapsync options in a sync job.
+
+### [Get-MHSyncJobSetting](Get-MHSyncJobSetting.md)
+Get the global sync job settings from mailcow server.
+
+### [Get-MHSyncJobSource](Get-MHSyncJobSource.md)
+Get information about a sync job source.
+
 ### [Get-MHTlsPolicyMap](Get-MHTlsPolicyMap.md)
 Return TLS policy map override map.
+
+### [Import-MHDkimKey](Import-MHDkimKey.md)
+Imports an RSA private key as the DKIM key of a domain.
 
 ### [Initialize-MHMailcowHelperSession](Initialize-MHMailcowHelperSession.md)
 Initializes a session to a mailcow server using the MailcowHelper module.
 
+### [Invoke-MHIdentityProviderSync](Invoke-MHIdentityProviderSync.md)
+Queues an identity sync run (Keycloak and LDAP) that starts within a minute.
+
 ### [Invoke-MHMailcowApiRequest](Invoke-MHMailcowApiRequest.md)
 Wrapper function for "Invoke-WebRequest" used to call the mailcow API.
+
+### [Invoke-MHQuarantineItemAction](Invoke-MHQuarantineItemAction.md)
+Release or learn quarantined messages.
+
+### [Invoke-MHSyncJob](Invoke-MHSyncJob.md)
+Triggers the specified sync job by moving it to the front of the job queue.
+
+### [Invoke-MHSyncJobTokenRefresh](Invoke-MHSyncJobTokenRefresh.md)
+Force an OAuth2 access-token refresh for a XOAUTH2 client_credentials source.
 
 ### [New-MHAddressRewriteBccMap](New-MHAddressRewriteBccMap.md)
 Add a new BCC map.
@@ -167,6 +233,9 @@ Add an alias mail address.
 
 ### [New-MHAliasTimeLimited](New-MHAliasTimeLimited.md)
 Adds a time-limited alias (spamalias) to a mailbox.
+
+### [New-MHApiKey](New-MHApiKey.md)
+Add an API key to the mailcow server.
 
 ### [New-MHAppPassword](New-MHAppPassword.md)
 Add a new application-specific password for a mailbox user.
@@ -188,6 +257,9 @@ Create a new domain template.
 
 ### [New-MHForwardingHost](New-MHForwardingHost.md)
 Add one or more forwarding hosts to mailcow.
+
+### [New-MHGroup](New-MHGroup.md)
+Add one or more groups.
 
 ### [New-MHMailbox](New-MHMailbox.md)
 Add one or more mailboxes.
@@ -219,6 +291,9 @@ Create a new admin defined Sieve filter for one or more mailboxes.
 ### [New-MHSyncJob](New-MHSyncJob.md)
 Add a new sync job for a mailbox.
 
+### [New-MHSyncJobSource](New-MHSyncJobSource.md)
+Add a new sync job source for imap sync.
+
 ### [New-MHTlsPolicyMap](New-MHTlsPolicyMap.md)
 Create a new TLS policy map override.
 
@@ -239,6 +314,9 @@ Removes one or more mail aliases.
 
 ### [Remove-MHAliasTimeLimited](Remove-MHAliasTimeLimited.md)
 Removes one or more time-limited alias (spamalias).
+
+### [Remove-MHApiKey](Remove-MHApiKey.md)
+Remove one or more API keys from the mailcow server.
 
 ### [Remove-MHAppPassword](Remove-MHAppPassword.md)
 Deletes one or more appliation-specific passwords.
@@ -264,8 +342,24 @@ Remove one or more domain templates.
 ### [Remove-MHForwardingHost](Remove-MHForwardingHost.md)
 Delete one or more forwarding host from the mailcow configuration.
 
+### [Remove-MHGroup](Remove-MHGroup.md)
+Delete one or more groups.
+
+### [Remove-MHGroupImapPermission](Remove-MHGroupImapPermission.md)
+Remove permission to access a mailbox using IMAP for a mailcow group.
+
+### [Remove-MHGroupSogoPermission](Remove-MHGroupSogoPermission.md)
+Remove permission to access a mailbox using SOGo for a mailcow group.
+
+### [Remove-MHIdentityProviderConfig](Remove-MHIdentityProviderConfig.md)
+Deletes all Identity Provider settings, mailbox links and the sync history.
+Refused while any mailbox uses an external provider.
+
 ### [Remove-MHMailbox](Remove-MHMailbox.md)
 Delete one or more mailboxes.
+
+### [Remove-MHMailboxAntiSpamPolicy](Remove-MHMailboxAntiSpamPolicy.md)
+Remove one ore more blacklist or whitelist policies for a mailbox.
 
 ### [Remove-MHMailboxTag](Remove-MHMailboxTag.md)
 Remove one or more tags from one or more mailboxes.
@@ -301,8 +395,17 @@ Removes one or more admin defined Sieve filter scripts.
 ### [Remove-MHSyncJob](Remove-MHSyncJob.md)
 Remove one or more sync jobs from the mailcow server.
 
+### [Remove-MHSyncJobSource](Remove-MHSyncJobSource.md)
+Remove one or more sync job sources from the mailcow server.
+
 ### [Remove-MHTlsPolicyMap](Remove-MHTlsPolicyMap.md)
 Removes one or more TLS policy map override maps.
+
+### [Rename-MHIdentityLink](Rename-MHIdentityLink.md)
+Removes the link of a mailbox to its Identity Provider user.
+
+### [Rename-MHMailbox](Rename-MHMailbox.md)
+Rename the local part of a mailbox's mail address (the part before the @).
 
 ### [Set-MHAddressRewriteBccMap](Set-MHAddressRewriteBccMap.md)
 Updates one or more BCC maps.
@@ -321,6 +424,9 @@ Update a mail alias.
 
 ### [Set-MHAliasTimeLimited](Set-MHAliasTimeLimited.md)
 Updates one or more time-limited aliases (spamalias).
+
+### [Set-MHApiKey](Set-MHApiKey.md)
+Updates an Api key.
 
 ### [Set-MHAppPassword](Set-MHAppPassword.md)
 Updates one or more users application-specific password configurations.
@@ -345,6 +451,18 @@ Updates the fail2ban configuration of the mailcow server.
 
 ### [Set-MHForwardingHost](Set-MHForwardingHost.md)
 Updates one or more forwarding host configurations.
+
+### [Set-MHGlobalQuarantineSetting](Set-MHGlobalQuarantineSetting.md)
+Updates the global quarantine settings.
+
+### [Set-MHGroup](Set-MHGroup.md)
+Update one or more groups.
+
+### [Set-MHGroupImapPermission](Set-MHGroupImapPermission.md)
+Sets permission to access a mailbox using IMAP for a mailcow group.
+
+### [Set-MHGroupSogoPermission](Set-MHGroupSogoPermission.md)
+Sets (overwrites) permission to access a mailbox's calendar or contact folder a mailcow group.
 
 ### [Set-MHIdPGenericOIDC](Set-MHIdPGenericOIDC.md)
 Updates settings for a generic OIDC auth source as an external identity provider in mailcow.
@@ -427,9 +545,21 @@ Updates a global Sieve filter script.
 ### [Set-MHSyncJob](Set-MHSyncJob.md)
 Updates a sync job configuration on the mailcow server.
 
+### [Set-MHSyncJobSetting](Set-MHSyncJobSetting.md)
+Updates global sync job settings on the mailcow server.
+
+### [Set-MHSyncJobSource](Set-MHSyncJobSource.md)
+Updates a sync job source configuration on the mailcow server.
+
 ### [Set-MHTlsPolicyMap](Set-MHTlsPolicyMap.md)
 Updates one or more TLS policy map overrides.
 
+### [Test-MHIdentityProvider](Test-MHIdentityProvider.md)
+Tests the connection to the configured identity-provider using the stored data.
+
 ### [Test-MHMailboxPushover](Test-MHMailboxPushover.md)
 Test Pushover notification settings for one or more Mailcow mailboxes.
+
+### [Update-MHFail2BanUrl](Update-MHFail2BanUrl.md)
+Updates the fail2ban banlist URL.
 

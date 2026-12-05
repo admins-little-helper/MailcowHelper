@@ -40,7 +40,11 @@ function Get-MailboxLastLogin {
         [System.Net.Mail.MailAddress[]]
         $Identity,
 
-        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "The number of days consider.")]
+        [System.Int32]
+        $Days,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
         [System.Management.Automation.SwitchParameter]
         $Raw
     )
@@ -54,6 +58,11 @@ function Get-MailboxLastLogin {
         foreach ($IdentityItem in $Identity) {
             # Prepare the RequestUri path.
             $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($IdentityItem.Address)
+
+            if ($PSBoundParameters.ContainsKey('Days')) {
+                # Append the number of days, if the parameter was specified.
+                $RequestUriPath = $RequestUriPath + "/" + $Days.ToString()
+            }
 
             # Execute the API call.
             $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath

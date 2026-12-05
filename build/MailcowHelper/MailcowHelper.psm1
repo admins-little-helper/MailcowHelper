@@ -16,6 +16,16 @@ $MailcowHelper = [ordered]@{
         )
     }
     ArgumentCompleter       = @{}
+    FormatColors            = @{
+        RedWhite = "[41m{0}[0m" # Red background, white foreground
+        DarkRed  = "[91m{0}[0m"
+        Red      = "[31m{0}[0m"
+        Yellow   = "[33m{0}[0m"
+        Blue     = "[34m{0}[0m"
+        Cyan     = "[36m{0}[0m"
+        Green    = "[32m{0}[0m"
+        Magenta  = "[35m{0}[0m"
+    }
 }
 New-Variable -Name MailcowHelperSession -Value $MailcowHelper -Scope Script -Force
 
@@ -267,7 +277,7 @@ function Write-MailcowHelperLog {
             break
         }
         "Information" {
-            Write-Information -MessageData $Message -InformationAction Continue
+            Write-Information -MessageData "INFO: $Message" -InformationAction Continue
             break
         }
         "Warning" {
@@ -280,6 +290,249 @@ function Write-MailcowHelperLog {
         }
         default {
             #tbd
+        }
+    }
+}
+
+function Add-GroupImapPermission {
+    <#
+    .SYNOPSIS
+        Add access permission to a mailbox via IMAP for a mailcow group.
+
+    .DESCRIPTION
+        Add access permission to a mailbox via IMAP for a mailcow group.
+
+    .PARAMETER Id
+        The id of the group for which to add permission.
+
+    .PARAMETER Owner
+        The mail address of the mailbox to grant access to.
+
+    .PARAMETER Rights
+        The rights to grant on the mailbox to the group.
+        Allowed values are "Read", "Write", "Full".
+
+    .PARAMETER Subscribe
+        If specified, the IMAP folders are subscribed for all group members.
+
+    .EXAMPLE
+        Add-MHGroupImapPermission -Id 6 -Owner SharedMailbox@example.com -Rights Read -Subscribe
+
+        Adds read permission to the mailbox 'SharedMailbox@example.com' for the members of the group with ID 6.
+
+    .INPUTS
+        System.Int64
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Add-GroupImapPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The mail address of the mailbox to grant access to.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Owner,
+
+        [Parameter(Position = 2, Mandatory = $true, HelpMessage = "The rights to grant on the mailbox to the group.")]
+        [ValidateSet("Read", "Write", "Full")]
+        [System.String]
+        $Rights,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Subscribe the mailbox folder for every group member.")]
+        [System.Management.Automation.SwitchParameter]
+        $Subscribe
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Get the current permissions granted to the specified group.
+            $CurrentImapGrants = (Get-GroupImapPermission -Id $IdItem -Raw).imap_grants | Select-Object -Property owner, rights, subscribe
+
+            # Prepare the request body.
+            $Body = @{
+                items = $Id
+                attr  = @{
+                    imap_grants = @()
+                }
+            }
+            # Add the current imap_grants to not overwrite them.
+            $Body.attr.imap_grants += $CurrentImapGrants
+
+            foreach ($OwnerItem in $Owner) {
+                # Add any new grants to the list.
+                $Body.attr.imap_grants += @{
+                    owner     = $OwnerItem.Address
+                    rights    = $Rights.ToLower()
+                    subscribe = $Subscribe.IsPresent
+                }
+            }
+
+            if ($PSCmdlet.ShouldProcess("group IMAP [$Id].", "Add")) {
+                Write-MailcowHelperLog -Message "Adding IMAP permission for group [$($Id -join ",")]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Add-GroupSogoPermission {
+    <#
+    .SYNOPSIS
+        Adds permission to access a mailbox's calendar or contact folder for a mailcow group.
+
+    .DESCRIPTION
+        Adds permission to access a mailbox's calendar or contact folder for a mailcow group.
+        Existing permissions entries are kept.
+
+    .PARAMETER Id
+        The id of the group for which to add permission.
+
+    .PARAMETER Owner
+        The mail address of the mailbox to grant access to.
+
+    .PARAMETER Type
+        The item type.
+        Allowed values are "Calendar", "Contacts".
+
+    .PARAMETER Folder
+        The folder name.
+
+    .PARAMETER Access
+        The type of access to grant.
+        Allowed values are "Read", "Write".
+
+    .PARAMETER Subscribe
+        If specified, the SOGo folders are subscribed for all group members.
+
+    .EXAMPLE
+        Add-MHGroupSogoPermission -Id 6 -Owner SharedMailbox@example.com -Rights Read -Subscribe
+
+        Adds read permission to the mailbox 'SharedMailbox@example.com' for the members of the group with ID 6.
+        Any pre-existing permission granted for group with id 6 are kept.
+
+    .INPUTS
+        System.Int64
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-GroupSogoPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The mail address of the mailbox to grant access to.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Owner,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "SOGo folder type.")]
+        [ValidateSet("Calendar", "Contacts")]
+        [System.String]
+        $Type = "calendar",
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "SOGo folder id, max. 100 characters.")]
+        [ValidateLength(1, 100)]
+        [System.String]
+        $Folder = "personal",
+
+        [Parameter(Position = 2, Mandatory = $true, HelpMessage = "Access rights to sset on the folder the folder.")]
+        [ValidateSet("Read", "Write")]
+        [System.String]
+        $Access,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Subscribe the mailbox folder for every group member.")]
+        [System.Management.Automation.SwitchParameter]
+        $Subscribe
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Get the current permissions granted to the specified group.
+            $CurrentSogoGrants = (Get-GroupSogoPermission -Id $IdItem -Raw).sogo_grants | Select-Object -Property owner, type, folder, access, subscribe
+
+            # Prepare the request body.
+            $Body = @{
+                items = $Id
+                attr  = @{
+                    sogo_grants = @()
+                }
+            }
+            # Add the current sogo_grants to not overwrite them.
+            $Body.attr.sogo_grants += $CurrentSogoGrants
+
+            foreach ($OwnerItem in $Owner) {
+                # Add any new grants to the list.
+                $Body.attr.sogo_grants += @{
+                    owner     = $OwnerItem.Address
+                    # Convert the string entered to PascalCase format because the API is case sensitive and
+                    # expects either exactly 'Calendar' or 'Contatcs'.
+                    type      = (Get-Culture).TextInfo.ToTitleCase($Type)
+                    folder    = $Folder.ToLower()
+                    access    = $Access.ToLower()
+                    subscribe = [System.Int16]$Subscribe.IsPresent
+                }
+            }
+
+            if ($PSCmdlet.ShouldProcess("group SOGo permssion [$Id].", "Add")) {
+                Write-MailcowHelperLog -Message "Adding SOGo permission for group [$($Id -join ",")]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
         }
     }
 }
@@ -351,6 +604,142 @@ function Clear-EasCache {
                 # Return the result.
                 $Result
             }
+        }
+    }
+}
+
+function Clear-MailboxLoginHistory {
+    <#
+    .SYNOPSIS
+        Deletes the login history of a mailbox.
+
+    .DESCRIPTION
+        Deletes the login history of a mailbox.
+
+    .PARAMETER Identity
+        The mail address for to delete the login history.
+
+    .EXAMPLE
+        Clear-MHMailboxLoginHistory -Identity "user1@example.com"
+
+        Deletes the SOGo data of the mailbox of user "user1".
+
+    .INPUTS
+        System.Net.Mail.MailAddress
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Clear-MailboxLoginHistory.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to delete the SOGo profile.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/reset-last-login/"
+    }
+
+    process {
+        foreach ($IdentityItem in $Identity) {
+            if ($PSCmdlet.ShouldProcess($IdentityItem.Address, "Delete login history")) {
+                Write-MailcowHelperLog -Message "Deleting the login history for the mailcow mailbox." -Level Information
+
+                # Prepare the RequestUri path.
+                $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($IdentityItem.Address)
+
+                # Execute the API call.
+                $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+                # Return result.
+                $Result
+            }
+        }
+    }
+}
+
+function Clear-MailboxSogoProfile {
+    <#
+    .SYNOPSIS
+        Deletes the SOGo data of a mailbox (profile, settings, calendars and address books).
+
+    .DESCRIPTION
+        Deletes the SOGo data of a mailbox (profile, settings, calendars and address books).
+
+    .PARAMETER Identity
+        The mail address for to delete the SOGo profile and data.
+
+    .EXAMPLE
+        Clear-MHMailboxSogoProfile -Identity "user1@example.com"
+
+        Deletes the SOGo data of the mailbox of user "user1".
+
+    .EXAMPLE
+        (Get-MHMailbox | Where-Object {$_.LastSogoLogin -lt ((Get-Date).AddDays(-90))}).Username | Clear-MHMailboxSogoProfile
+
+        Deletes the SOGo data of all mailboxes that have not logged in to SOGo for at least 90 days.
+
+    .INPUTS
+        System.Net.Mail.MailAddress
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Clear-MailboxSogoProfile.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to delete the SOGo profile.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "delete/sogo_profile"
+    }
+
+    process {
+        # Prepare the request body. Set it to the mail address of all specified addresses.
+        $Body = foreach ($IdentityItem in $Identity) {
+            $IdentityItem.Address
+        }
+
+        if ($PSCmdlet.ShouldProcess($Body, "Delete SOGo profile")) {
+            Write-MailcowHelperLog -Message "Deleting the SOGo profile for the specified mailcow mailboxes." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $UriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
         }
     }
 }
@@ -1519,7 +1908,7 @@ function Get-AliasMail {
                     $RequestedIdentity = "All"
                 }
                 else {
-                    # Set the requsted identity to all mail addresses (String value) specified by parameter "Identity".
+                    # Set the requsted identity to a mail addresses (String value) specified by parameter "Identity".
                     $RequestedIdentity = foreach ($Item in $Identity) {
                         $Item.Address
                     }
@@ -1682,6 +2071,107 @@ function Get-AliasTimeLimited {
                         $ConvertedItem.PSObject.TypeNames.Insert(0, "MHAliasTimeLimited")
                         $ConvertedItem
                     }
+                }
+                # Return the result in custom format.
+                $ConvertedResult
+            }
+        }
+    }
+}
+
+function Get-ApiKey {
+    <#
+    .SYNOPSIS
+        Returns one or more API keys configurations defined on the mailcow server.
+
+    .DESCRIPTION
+        Returns one or more API keys configurations defined on the mailcow server.
+
+    .PARAMETER Id
+        The id of the API key to return. If nothing is specified, all API keys are returned.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHApiKey
+
+        Returns all API keys.
+
+    .EXAMPLE
+        Get-MHApiKey -Id 3 -Raw
+
+        Returns the API key with id 3 in raw format.
+
+    .INPUTS
+        System.Int32[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-ApiKey.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The id value of a specific OAuth client.")]
+        [System.Int32[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/api-key/"
+
+        # If no specific id was given, use the keyword "all" to return all.
+        if ($null -eq $Id) {
+            $Identity = "all"
+        }
+        else {
+            $Identity = $Id
+        }
+    }
+
+    process {
+        foreach ($IdentityItem in $Identity) {
+            # Build full Uri.
+            $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($IdentityItem)
+
+            # Execute the API call.
+            $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+            # Return result.
+            if ($Raw.IsPresent) {
+                # Return the result in raw format.
+                $Result
+            }
+            else {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        ID           = $Item.id
+                        Description  = $Item.description
+                        Access       = $Item.access
+                        ApiKey       = $Item.api_key
+                        AllowFrom    = $Item.allow_from
+                        SkipIpCheck  = [System.Boolean][System.Int32]$Item.skip_ip_check
+                        Service      = [System.Boolean][System.Int32]$Item.service
+                        Active       = [System.Boolean][System.Int32]$Item.active
+                        WhenCreated  = if ($Item.created) { (Get-Date -Date $Item.created) }
+                        WhenModified = if ($Item.modified) { (Get-Date -Date $Item.modified) }
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHApiKey")
+                    $ConvertedItem
                 }
                 # Return the result in custom format.
                 $ConvertedResult
@@ -2628,6 +3118,676 @@ function Get-ForwardingHost {
     }
 }
 
+function Get-GlobalFilterPreset {
+    <#
+    .SYNOPSIS
+        Returns the example presets of the UI.
+
+    .DESCRIPTION
+        Returns the example presets of the UI.
+
+    .PARAMETER FilterType
+        The type of filter presets to return.
+        Allowed values: Rspamd, Sieve
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHGlobalFilterPreset
+
+        Returns the example presets of the UI.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-GlobalFilterPreset.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, HelpMessage = "The type of filter presets to return.")]
+        [ValidateSet("Rspamd", "Sieve")]
+        $FilterType,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    # Build full Uri.
+    $UriPath = "get/presets/"
+
+    # Prepare the RequestUri path.
+    $RequestUriPath = $UriPath + $FilterType.ToLower()
+
+    # Execute the API call.
+    $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+    # Return result.
+    if ($Raw.IsPresent) {
+        # Return the result in raw format.
+        $Result
+    }
+    else {
+        # Prepare the result in a custom format.
+        $ConvertedResult = foreach ($Item in $Result) {
+            $ConvertedItem = [PSCustomObject]@{
+                Name     = $Item.name
+                Headline = $Item.headline
+                Content  = $Item.content
+            }
+            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHGlobalFilterPreset")
+            $ConvertedItem
+        }
+        # Return the result in custom format.
+        $ConvertedResult
+    }
+}
+
+function Get-Group {
+    <#
+    .SYNOPSIS
+        Returns information about one or more mailcow groups.
+
+    .DESCRIPTION
+        Returns information about one or more mailcow groups.
+
+    .PARAMETER Identity
+        The id of the group for which to get information.
+
+    .PARAMETER Domain
+        The name of the domain for which to get group information.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHGroup -Identity 3
+
+        Get information for group with GroupId 3.
+
+    .EXAMPLE
+        Get-MHGroup
+
+        Get information for all group.
+
+    .EXAMPLE
+        Get-MHGroup -Domain example.com
+
+        Get information for all groups in domain 'example.com'.
+
+    .INPUTS
+        System.String[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-Group.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(DefaultParameterSetName = "Identity")]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The id of the group to get information for.")]
+        [Alias("Group")]
+        [System.String[]]
+        $Identity = "All",
+
+        [Parameter(ParameterSetName = "Domain", Position = 0, Mandatory = $true, HelpMessage = "The name of the domain for which to get group information.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [System.String[]]
+        $Domain,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/mailbox-group/"
+    }
+
+    process {
+        switch ($PSCmdlet.ParameterSetName) {
+            "Domain" {
+                foreach ($DomainItem in $Domain) {
+                    # Call function recursively with the identity parameter specifing 'all/<domain.tld>' as identity.
+                    Get-Group -Identity "all/$DomainItem" -Raw:$Raw.IsPresent
+                }
+                break
+            }
+            default {
+                foreach ($IdentityItem in $Identity) {
+                    if ($IdentityItem -eq "all" -or $IdentityItem -match "^([Aa]ll)$|^([Aa]ll\/[A-Za-z0-9.-]*)$" -or $IdentityItem -as [System.Int32]) {
+                        # Build full Uri.
+                        $RequestUriPath = $UriPath + "$($IdentityItem.ToLower())"
+
+                        # Execute the API call.
+                        $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+                        if ($Result -and $Result.Count -gt 0) {
+                            # Return result.
+                            if ($Raw.IsPresent) {
+                                # Return the result in raw format.
+                                $Result
+                            }
+                            else {
+                                # Prepare the result in a custom format.
+                                $ConvertedResult = foreach ($Item in $Result) {
+                                    $ConvertedItem = [PSCustomObject]@{
+                                        Id                     = $Item.id
+                                        Domain                 = $Item.domain
+                                        Name                   = $Item.name
+                                        Description            = $Item.description
+                                        Address                = $Item.address
+                                        AllowMemberSendAsGroup = [System.Boolean][System.Int32]$Item.sender_allowed
+                                        SogoVisible            = [System.Boolean][System.Int32]$Item.sogo_visible
+                                        Internal               = [System.Boolean][System.Int32]$Item.internal
+                                        TemplateId             = $Item.template_id
+                                        Template               = $Item.template
+                                        Priority               = $Item.priority
+                                        IdpRef                 = $Item.idp_ref
+                                        Members                = $Item.members
+                                        SendAs                 = $Item.send_as
+                                        ImapGrants             = $Item.imap_grants
+                                        SogoGrants             = $Item.sogo_grants
+                                        Active                 = [System.Boolean][System.Int32]$Item.active
+                                        WhenCreated            = if ($Item.created) { (Get-Date -Date $Item.created) }
+                                        WhenModified           = if ($Item.modified) { (Get-Date -Date $Item.modified) }
+                                        CanEdit                = [System.Boolean][System.Int32]$Item.can_edit
+                                    }
+                                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHGroup")
+                                    $ConvertedItem
+                                }
+                                # Return the result in custom format.
+                                $ConvertedResult
+                            }
+                        }
+                        else {
+                            Write-MailcowHelperLog -Message "No results returned for the specified input parameters." -Level Warning
+                        }
+                    }
+                    else {
+                        Write-Warning "Input value is not a valid value. Either specify an ID for parameter 'Identity' or a domain name for parameter 'Domain'."
+                    }
+                }
+            }
+        }
+    }
+}
+
+function Get-GroupImapPermission {
+    <#
+    .SYNOPSIS
+        Returns information about IMAP permissions set for one or more mailcow groups.
+
+    .DESCRIPTION
+        Returns information about IMAP permissions set for one or more mailcow groups.
+
+    .PARAMETER Identity
+        The id of the group for which to get IMAP permission information.
+
+    .PARAMETER Domain
+        The name of the domain for which to get group IMAP permission information.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHGroupImapPermission -Identity 3
+
+        Get IMAP permission set for group with GroupId 3.
+
+    .EXAMPLE
+        Get-MHGroupImapPermission
+
+        Get IMAP permission set for all group.
+
+    .EXAMPLE
+        Get-MHGroupImapPermission -Domain example.com
+
+        Get IMAP permission set for all groups in domain 'example.com'.
+
+    .INPUTS
+        System.String[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-GroupImapPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(DefaultParameterSetName = "Identity")]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The id of the group for which to get IMAP permission information.")]
+        [Alias("Group")]
+        [System.String[]]
+        $Identity = "All",
+
+        [Parameter(ParameterSetName = "Domain", Position = 0, Mandatory = $true, HelpMessage = "The name of the domain for which to get group information.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [System.String[]]
+        $Domain,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/mailbox-group/"
+    }
+
+    process {
+        switch ($PSCmdlet.ParameterSetName) {
+            "Domain" {
+                $AllGroups = foreach ($DomainItem in $Domain) {
+                    # Call Get-Group with the identity parameter specifing 'all/<domain.tld>' as identity to get all groups for that domain.
+                    # Use parameter "-Raw" to get the raw result including the IMAP permissions. That will be processed later to the custom format.
+                    $AllDomainGroups = Get-Group -Identity "all/$DomainItem" -Raw:$true
+                    $AllDomainGroups
+                }
+                break
+            }
+            default {
+                foreach ($IdentityItem in $Identity) {
+                    if ($IdentityItem -eq "all" -or $IdentityItem -match "^([Aa]ll)$|^([Aa]ll\/[A-Za-z0-9.-]*)$" -or $IdentityItem -as [System.Int32]) {
+                        # Build full Uri.
+                        $RequestUriPath = $UriPath + "$($IdentityItem.ToLower())"
+
+                        # Execute the API call.
+                        $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+                        if ($Result -and $Result.Count -gt 0) {
+                            $AllGroups = $Result
+                        }
+                        else {
+                            Write-MailcowHelperLog -Message "No results returned for the specified input parameters." -Level Warning
+                        }
+                    }
+                    else {
+                        Write-Warning "Input value is not a valid value. Either specify an ID for parameter 'Identity' or a domain name for parameter 'Domain'."
+                    }
+                }
+            }
+        }
+
+        # Return result.
+        if ($Raw.IsPresent) {
+            # Return the result in raw format.
+            $AllGroups
+        }
+        else {
+            # Prepare the result in a custom format.
+            $ConvertedResult = foreach ($Item in $AllGroups) {
+                foreach ($ImapPermissionItem in $Item.imap_grants) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        GroupId   = $Item.id
+                        Domain    = $Item.domain
+                        Name      = $Item.name
+                        Address   = $Item.address
+                        Owner     = $ImapPermissionItem.owner
+                        Rights    = $ImapPermissionItem.rights
+                        Subscribe = [System.Boolean][System.Int32]$ImapPermissionItem.subscribe
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHGroupImapPermission")
+                    $ConvertedItem
+                }
+            }
+            # Return the result in custom format.
+            $ConvertedResult
+        }
+    }
+}
+
+function Get-GroupMemberShip {
+    <#
+    .SYNOPSIS
+        Returns information groups of which the specified user is a member of.
+
+    .DESCRIPTION
+        Returns information groups of which the specified user is a member of.
+
+    .PARAMETER Identity
+        The mail address of the mailbox for which to get group membership information.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHGroupMemberShip -Identity user1@example.com
+
+        Get the groups of which user "user1@example.com" is member of.
+
+    .INPUTS
+        System.Net.Mail.MailAddress[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-GroupMemberShip.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to get group membership information.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/mailbox-group/member/"
+
+        if ([System.String]::IsNullOrEmpty($Identity)) {
+            # In case no specific mailbox name/mail address was given, use "All".
+            $RequestedIdentity = "All"
+        }
+        else {
+            # Set the requsted identity to all mail addresses (String value) specified by parameter "Identity".
+            $RequestedIdentity = foreach ($IdentityItem in $Identity) {
+                $IdentityItem.Address
+            }
+        }
+    }
+
+    process {
+        foreach ($IdentityItem in $RequestedIdentity) {
+            # Build full Uri.
+            $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($IdentityItem.ToLower())
+
+            # Execute the API call.
+            $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+            if ($Result -and $Result.Count -gt 0) {
+                # Return result.
+                if ($Raw.IsPresent) {
+                    # Return the result in raw format.
+                    $Result
+                }
+                else {
+                    # Prepare the result in a custom format.
+                    $ConvertedResult = foreach ($Item in $Result.groups) {
+                        $ConvertedItem = [PSCustomObject]@{
+                            Id                = $Item.id
+                            Domain            = $Item.domain
+                            Name              = $Item.name
+                            Address           = [System.Net.Mail.MailAddress]$Item.address
+                            AllowMemberSendAs = [System.Boolean][System.Int32]$Item.sender_allowed
+                            Active            = [System.Boolean][System.Int32]$Item.active
+                            Priority          = [System.Int32]$Item.priority
+                            TemplateName      = $Item.template
+                            GroupSource       = $Item.source
+                        }
+                        $ConvertedItem.PSObject.TypeNames.Insert(0, "MHGroupMemberShip")
+                        $ConvertedItem
+                    }
+                    # Return the result in custom format.
+                    $ConvertedResult
+                }
+            }
+            else {
+                Write-MailcowHelperLog -Message "No results returned for the specified input parameters." -Level Warning
+            }
+        }
+    }
+}
+
+function Get-GroupSogoPermission {
+    <#
+    .SYNOPSIS
+        Returns information about SOGo permissions set for one or more mailcow groups.
+
+    .DESCRIPTION
+        Returns information about SOGo permissions set for one or more mailcow groups.
+
+    .PARAMETER Identity
+        The id of the group for which to get SOGo permission information.
+
+    .PARAMETER Domain
+        The name of the domain for which to get group SOGo permission information.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHGroupSogoPermission -Identity 3
+
+        Get SOGo permission set for group with GroupId 3.
+
+    .EXAMPLE
+        Get-MHGroupSogoPermission
+
+        Get SOGo permission set for all group.
+
+    .EXAMPLE
+        Get-MHGroupSogoPermission -Domain example.com
+
+        Get SOGo permission set for all groups in domain 'example.com'.
+
+    .INPUTS
+        System.String[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-GroupSogoPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(DefaultParameterSetName = "Identity")]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The id of the group for which to get SOGo permission information.")]
+        [Alias("Group")]
+        [System.String[]]
+        $Identity = "All",
+
+        [Parameter(ParameterSetName = "Domain", Position = 0, Mandatory = $true, HelpMessage = "The name of the domain for which to get group information.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [System.String[]]
+        $Domain,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/mailbox-group/"
+    }
+
+    process {
+        $AllGroups = @()
+
+        switch ($PSCmdlet.ParameterSetName) {
+            "Domain" {
+                $AllGroups = foreach ($DomainItem in $Domain) {
+                    # Call Get-Group with the identity parameter specifing 'all/<domain.tld>' as identity to get all groups for that domain.
+                    # Use parameter "-Raw" to get the raw result including the SOGo permissions. That will be processed later to the custom format.
+                    $AllDomainGroups = Get-Group -Identity "all/$DomainItem" -Raw:$true
+                    $AllDomainGroups
+                }
+                break
+            }
+            default {
+                foreach ($IdentityItem in $Identity) {
+                    if ($IdentityItem -eq "all" -or $IdentityItem -match "^([Aa]ll)$|^([Aa]ll\/[A-Za-z0-9.-]*)$" -or $IdentityItem -as [System.Int32]) {
+                        # Build full Uri.
+                        $RequestUriPath = $UriPath + "$($IdentityItem.ToLower())"
+
+                        # Execute the API call.
+                        $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+                        if ($Result -and $Result.Count -gt 0) {
+                            $AllGroups = $Result
+                        }
+                        else {
+                            Write-MailcowHelperLog -Message "No results returned for the specified input parameters." -Level Warning
+                        }
+                    }
+                    else {
+                        Write-Warning "Input value is not a valid value. Either specify an ID for parameter 'Identity' or a domain name for parameter 'Domain'."
+                    }
+                }
+            }
+        }
+
+        # Return result.
+        if ($Raw.IsPresent) {
+            # Return the result in raw format.
+            $AllGroups
+        }
+        else {
+            # Prepare the result in a custom format.
+            $ConvertedResult = foreach ($Item in $AllGroups) {
+                foreach ($SogoPermissionItem in $Item.Sogo_grants) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        GroupId   = $Item.id
+                        Domain    = $Item.domain
+                        Name      = $Item.name
+                        Address   = $Item.address
+                        Owner     = $SogoPermissionItem.owner
+                        Type      = $SogoPermissionItem.type
+                        Folder    = $SogoPermissionItem.folder
+                        Access    = $SogoPermissionItem.access
+                        State     = $SogoPermissionItem.state
+                        LastError = $SogoPermissionItem.last_error
+                        Subscribe = [System.Boolean][System.Int32]$SogoPermissionItem.subscribe
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHGroupSogoPermission")
+                    $ConvertedItem
+                }
+            }
+            # Return the result in custom format.
+            $ConvertedResult
+        }
+    }
+}
+
+function Get-IdentityLink {
+    <#
+    .SYNOPSIS
+        Returns the status of the identity sync for a user.
+
+    .DESCRIPTION
+        Returns the status of the identity sync for a user.
+
+    .PARAMETER Identity
+        The mail address of the mailbox for which to get information.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHIdentityLink -Identity user1@example.com
+
+        Returns the identity link information for user1@example.com.
+
+    .INPUTS
+        System.Net.Mail.MailAddress[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-IdentityLink.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to get information.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "get/identity-link/"
+    }
+
+    process {
+        foreach ($IdentityItem in $Identity) {
+            $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($IdentityItem.Address.ToLower())
+
+            # Execute the API call.
+            $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+            # Return result.
+            if ($Raw.IsPresent) {
+                # Return the result in raw format.
+                $Result
+            }
+            else {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        Provider     = $Item.provider
+                        ExternalId   = $Item.external_id
+                        IdpDisabled  = [System.Boolean][System.Int32]$Item.idp_disabled
+                        MissingSince = $Item.missing_since
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdentityLink")
+                    $ConvertedItem
+                }
+                # Return the result in custom format.
+                $ConvertedResult
+            }
+        }
+    }
+}
+
 function Get-IdentityProvider {
     <#
     .SYNOPSIS
@@ -2669,138 +3829,240 @@ function Get-IdentityProvider {
         $Raw
     )
 
-    begin {
-        # Prepare the base Uri path.
-        $UriPath = "get/identity-provider"
+    # Prepare the base Uri path.
+    $UriPath = "get/identity-provider"
+
+    # Execute the API call.
+    $Result = Invoke-MailcowApiRequest -UriPath $UriPath
+
+    # Return result.
+    if ($Raw.IsPresent -or $Result.authsource -ne "ldap") {
+        # Return the result in raw format.
+        # Currently a custom format is only available for LDAP auth source.
+        $Result
     }
-
-    process {
-        # Build full Uri.
-        $RequestUriPath = $UriPath
-
-        # Execute the API call.
-        $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
-
-        # Return result.
-        if ($Raw.IsPresent -or $Result.authsource -ne "ldap") {
-            # Return the result in raw format.
-            # Currently a custom format is only available for LDAP auth source.
-            $Result
-        }
-        else {
-            switch ($Result.authsource) {
-                "generic-oidc" {
-                    # Prepare the result in a custom format.
-                    $ConvertedResult = foreach ($Item in $Result) {
-                        $ConvertedItem = [PSCustomObject]@{
-                            AuthSource        = $Item.authsource
-                            AuthorizeUrl      = $Item.authorize_url
-                            TokenUrl          = $Item.token_url
-                            UserinfoUrl       = $Item.userinfo_url
-                            ClientId          = $Item.client_id
-                            ClientSecret      = $Item.client_secret
-                            RedirectUrl       = $Item.redirect_url
-                            RedirectUrlExtra  = $Item.redirect_url_extra
-                            ClientScope       = $Item.client_scopes
-                            DefaultTemplate   = $Item.default_template
-                            Mappers           = $Item.mappers
-                            Templates         = $Item.templates
-                            ImportUsers       = [System.Boolean][System.Int32]$Item.import_users
-                            LoginProvisioning = [System.Boolean][System.Int32]$Item.login_provisioning
-                            IgnoreSslError    = [System.Boolean][System.Int32]$Item.ignore_ssl_error
-
-                            # The "edit/identity-provider" expects attribute name "ignore_ssl_error" (singular).
-                            # The "get/identity-provider" returns "ignore_ssl_errors" (plural) with a boolean value (always $false) AND it returns "ignore_ssl_error" (singular) with either $null or $true, depending on what is really set for.
-                            # So mailcow internally uses "ignore_ssl_error" (singular)" whereas "ignore_ssl_errors" (plural) seems to be incorrect.
-                            # IgnoreSslErrors   = [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+    else {
+        switch ($Result.authsource) {
+            "generic-oidc" {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        AuthSource        = $Item.authsource
+                        AuthorizeUrl      = $Item.authorize_url
+                        TokenUrl          = $Item.token_url
+                        UserinfoUrl       = $Item.userinfo_url
+                        ClientId          = $Item.client_id
+                        ClientSecret      = $Item.client_secret
+                        RedirectUrl       = $Item.redirect_url
+                        RedirectUrlExtra  = $Item.redirect_url_extra
+                        ClientScope       = $Item.client_scopes
+                        DefaultTemplate   = $Item.default_template
+                        Mappers           = $Item.mappers
+                        Templates         = $Item.templates
+                        ImportUsers       = [System.Boolean][System.Int32]$Item.import_users
+                        LoginProvisioning = [System.Boolean][System.Int32]$Item.login_provisioning
+                        IgnoreSslError    = if ($Item.PSObject.Properties.Name -contains 'ignore_ssl_error') {
+                            [System.Boolean][System.Int32]$Item.ignore_ssl_error
                         }
-                        $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPGenericOIDCConfig")
-                        $ConvertedItem
-                    }
-                    # Return the result in custom format.
-                    $ConvertedResult
-
-                    break
-                }
-                "keycloak" {
-                    # Prepare the result in a custom format.
-                    $ConvertedResult = foreach ($Item in $Result) {
-                        $ConvertedItem = [PSCustomObject]@{
-                            AuthSource        = $Item.authsource
-                            ServerUrl         = $Item.server_url
-                            Realm             = $Item.realm
-                            ClientId          = $Item.client_id
-                            ClientSecret      = $Item.client_secret
-                            RedirectUrl       = $Item.redirect_url
-                            RedirectUrlExtra  = $Item.redirect_url_extra
-                            Version           = $Item.version
-                            DefaultTemplate   = $Item.default_template
-                            Mappers           = $Item.mappers
-                            Templates         = $Item.templates
-                            MailpasswordFlow  = $Item.mailpassword_flow
-                            ImportUsers       = [System.Boolean][System.Int32]$Item.import_users
-                            LoginProvisioning = [System.Boolean][System.Int32]$Item.login_provisioning
-                            PeriodicSync      = [System.Boolean][System.Int32]$Item.periodic_sync
-                            SyncInterval      = $Item.sync_interval
-                            IgnoreSslError    = [System.Boolean][System.Int32]$Item.ignore_ssl_error
-
-                            # The "edit/identity-provider" expects attribute name "ignore_ssl_error" (singular).
-                            # The "get/identity-provider" returns "ignore_ssl_errors" (plural) with a boolean value (always $false) AND it returns "ignore_ssl_error" (singular) with either $null or $true, depending on what is really set for.
-                            # So mailcow internally uses "ignore_ssl_error" (singular)" whereas "ignore_ssl_errors" (plural) seems to be incorrect.
-                            # IgnoreSslErrors   = [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                        elseif ($Item.PSObject.Properties.Name -contains 'ignore_ssl_errors') {
+                            [System.Boolean][System.Int32]$Item.ignore_ssl_errors
                         }
-                        $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPKeycloakConfig")
-                        $ConvertedItem
-                    }
-                    # Return the result in custom format.
-                    $ConvertedResult
-
-                    break
-                }
-                "ldap" {
-                    # Prepare the result in a custom format.
-                    $ConvertedResult = foreach ($Item in $Result) {
-                        $ConvertedItem = [PSCustomObject]@{
-                            AuthSource        = $Item.authsource
-                            Host              = $Item.host
-                            Port              = $Item.port
-                            BaseDn            = $Item.basedn
-                            BindDn            = $Item.binddn
-                            BindPass          = $Item.bindpass
-                            Filter            = $Item.filter
-                            UsernameField     = $Item.username_field
-                            AttributeField    = $Item.attribute_field
-                            DefaultTemplate   = $Item.default_template
-                            Mappers           = $Item.mappers
-                            Templates         = $Item.templates
-                            ImportUsers       = [System.Boolean][System.Int32]$Item.import_users
-                            LoginProvisioning = [System.Boolean][System.Int32]$Item.login_provisioning
-                            PeriodicSync      = [System.Boolean][System.Int32]$Item.periodic_sync
-                            SyncInterval      = $Item.sync_interval
-                            UseSsl            = [System.Boolean][System.Int32]$Item.use_ssl
-                            UseTls            = [System.Boolean][System.Int32]$Item.use_tls
-                            IgnoreSslError    = [System.Boolean][System.Int32]$Item.ignore_ssl_error
-
-                            # The "edit/identity-provider" expects attribute name "ignore_ssl_error" (singular).
-                            # The "get/identity-provider" returns "ignore_ssl_errors" (plural) with a boolean value (always $false) AND it returns "ignore_ssl_error" (singular) with either $null or $true, depending on what is really set for.
-                            # So mailcow internally uses "ignore_ssl_error" (singular)" whereas "ignore_ssl_errors" (plural) seems to be incorrect.
-                            # IgnoreSslErrors   = [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                        else {
+                            $null
                         }
-                        $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPLDAPConfig")
-                        $ConvertedItem
-                    }
-                    # Return the result in custom format.
-                    $ConvertedResult
 
-                    break
+                        # The "edit/identity-provider" expects attribute name "ignore_ssl_error" (singular).
+                        # The "get/identity-provider" returns "ignore_ssl_errors" (plural) with a boolean value (always $false) AND it returns "ignore_ssl_error" (singular) with either $null or $true, depending on what is really set for.
+                        # So mailcow internally uses "ignore_ssl_error" (singular)" whereas "ignore_ssl_errors" (plural) seems to be incorrect.
+                        # IgnoreSslErrors   = [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPGenericOIDCConfig")
+                    $ConvertedItem
                 }
-                default {
-                    # Unknown IdP provider. Return raw result.
-                    Write-MailcowHelperLog -Message "Unknown IdP authsource [$($Result.authsource)]. Return raw result." -Level Warning
-                    $Result
+                # Return the result in custom format.
+                $ConvertedResult
+
+                break
+            }
+            "keycloak" {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        AuthSource        = $Item.authsource
+                        ServerUrl         = $Item.server_url
+                        Realm             = $Item.realm
+                        ClientId          = $Item.client_id
+                        ClientSecret      = $Item.client_secret
+                        RedirectUrl       = $Item.redirect_url
+                        RedirectUrlExtra  = $Item.redirect_url_extra
+                        Version           = $Item.version
+                        DefaultTemplate   = $Item.default_template
+                        Mappers           = $Item.mappers
+                        Templates         = $Item.templates
+                        MailpasswordFlow  = $Item.mailpassword_flow
+                        ImportUsers       = [System.Boolean][System.Int32]$Item.import_users
+                        LoginProvisioning = [System.Boolean][System.Int32]$Item.login_provisioning
+                        PeriodicSync      = [System.Boolean][System.Int32]$Item.periodic_sync
+                        SyncInterval      = $Item.sync_interval
+                        IgnoreSslError    = if ($Item.PSObject.Properties.Name -contains 'ignore_ssl_error') {
+                            [System.Boolean][System.Int32]$Item.ignore_ssl_error
+                        }
+                        elseif ($Item.PSObject.Properties.Name -contains 'ignore_ssl_errors') {
+                            [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                        }
+                        else {
+                            $null
+                        }
+
+                        # The "edit/identity-provider" expects attribute name "ignore_ssl_error" (singular).
+                        # The "get/identity-provider" returns "ignore_ssl_errors" (plural) with a boolean value (always $false) AND it returns "ignore_ssl_error" (singular) with either $null or $true, depending on what is really set for.
+                        # So mailcow internally uses "ignore_ssl_error" (singular)" whereas "ignore_ssl_errors" (plural) seems to be incorrect.
+                        # IgnoreSslErrors   = [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPKeycloakConfig")
+                    $ConvertedItem
                 }
+                # Return the result in custom format.
+                $ConvertedResult
+
+                break
+            }
+            "ldap" {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        AuthSource        = $Item.authsource
+                        Host              = $Item.host
+                        Port              = $Item.port
+                        BaseDn            = $Item.basedn
+                        BindDn            = $Item.binddn
+                        BindPass          = $Item.bindpass
+                        Filter            = $Item.filter
+                        UsernameField     = $Item.username_field
+                        AttributeField    = $Item.attribute_field
+                        DefaultTemplate   = $Item.default_template
+                        Mappers           = $Item.mappers
+                        Templates         = $Item.templates
+                        ImportUsers       = [System.Boolean][System.Int32]$Item.import_users
+                        LoginProvisioning = [System.Boolean][System.Int32]$Item.login_provisioning
+                        PeriodicSync      = [System.Boolean][System.Int32]$Item.periodic_sync
+                        SyncInterval      = $Item.sync_interval
+                        UseSsl            = [System.Boolean][System.Int32]$Item.use_ssl
+                        UseTls            = [System.Boolean][System.Int32]$Item.use_tls
+                        IgnoreSslError    = if ($Item.PSObject.Properties.Name -contains 'ignore_ssl_error') {
+                            [System.Boolean][System.Int32]$Item.ignore_ssl_error
+                        }
+                        elseif ($Item.PSObject.Properties.Name -contains 'ignore_ssl_errors') {
+                            [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                        }
+                        else {
+                            $null
+                        }
+
+                        # The "edit/identity-provider" expects attribute name "ignore_ssl_error" (singular).
+                        # The "get/identity-provider" returns "ignore_ssl_errors" (plural) with a boolean value (always $false) AND it returns "ignore_ssl_error" (singular) with either $null or $true, depending on what is really set for.
+                        # So mailcow internally uses "ignore_ssl_error" (singular)" whereas "ignore_ssl_errors" (plural) seems to be incorrect.
+                        # IgnoreSslErrors   = [System.Boolean][System.Int32]$Item.ignore_ssl_errors
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPLDAPConfig")
+                    $ConvertedItem
+                }
+                # Return the result in custom format.
+                $ConvertedResult
+
+                break
+            }
+            default {
+                # Unknown IdP provider. Return raw result.
+                Write-MailcowHelperLog -Message "Unknown IdP authsource [$($Result.authsource)]. Return raw result." -Level Warning
+                $Result
             }
         }
+    }
+}
+
+function Get-IdentityProviderSyncStatus {
+    <#
+    .SYNOPSIS
+        Returns the status of the identity sync from the configured identity provider.
+
+    .DESCRIPTION
+        Returns the status of the identity sync from the configured identity provider.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHIdentityProviderSyncStatus
+
+        Returns the status of the identity sync.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-IdentityProviderSyncStatus.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "get/identity-provider/sync-status"
+
+    # Execute the API call.
+    $Result = Invoke-MailcowApiRequest -UriPath $UriPath
+
+    # Return result.
+    if ($Raw.IsPresent) {
+        # Return the result in raw format.
+        $Result
+    }
+    else {
+        # Prepare the result in a custom format.
+        $ConvertedResult = foreach ($Item in $Result) {
+            $ConvertedItem = [PSCustomObject]@{
+                Provider    = $Item.provider
+                CanSync     = $Item.can_sync
+                SyncEnabled = $Item.sync_enabled
+                Counts      = [PSCustomObject]@{
+                    Accounts    = $Item.counts.accounts
+                    Linked      = $Item.counts.linked
+                    IdpDisabled = $Item.counts.idp_disabled
+                    Missing     = $Item.counts.missing
+                }
+                Runs        = foreach ($RunItem in $Item.runs) {
+                    $ConvertedRunItem = [PSCustomObject]@{
+                        ID           = $RunItem.id
+                        Provider     = $RunItem.provider
+                        Mode         = $RunItem.mode
+                        Status       = $RunItem.status
+                        RequestedBy  = $RunItem.requested_by
+                        WhenCreated  = if ($null -ne $RunItem.created) { Get-Date $RunItem.created }
+                        WhenStarted  = if ($null -ne $RunItem.started) { Get-Date $RunItem.started }
+                        WhenFinished = if ($null -ne $RunItem.finished) { Get-Date $RunItem.finished }
+                        Summary      = $RunItem.summary
+                    }
+                    $ConvertedRunItem
+                }
+            }
+            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHIdPSyncStatus")
+            $ConvertedItem
+        }
+        # Return the result in custom format.
+        $ConvertedResult
     }
 }
 
@@ -2886,16 +4148,7 @@ function Get-Log {
     }
     else {
         $i = 0
-        $FormatColors = @{
-            RedWhite = "`e[41m{0}`e[0m" # Red background, white foreground
-            DarkRed  = "`e[91m{0}`e[0m"
-            Red      = "`e[31m{0}`e[0m"
-            Yellow   = "`e[33m{0}`e[0m"
-            Blue     = "`e[34m{0}`e[0m"
-            Cyan     = "`e[36m{0}`e[0m"
-            Green    = "`e[32m{0}`e[0m"
-            Magenta  = "`e[35m{0}`e[0m"
-        }
+
         switch ($Logtype) {
             "Acme" {
                 # Prepare the result in custom format.
@@ -2962,23 +4215,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "err" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warning" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -3007,23 +4260,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "err" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warning" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -3052,24 +4305,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "error" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warn" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -3098,23 +4350,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "error" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warn" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -3217,7 +4469,7 @@ function Get-Log {
                         HamCount              = $Item.ham_count
                         Connections           = $Item.connections
                         ControlConnections    = $item.control_connections
-                        PoolsAllocated        = $item.pools_allocated 
+                        PoolsAllocated        = $item.pools_allocated
                         PoolsFreed            = $item.pools_freed
                         BytesAllocated        = $item.bytes_allocated
                         ChunksAllocated       = $item.chunks_allocated
@@ -3261,27 +4513,27 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "err" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warning" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "notice" {
-                            $ColorFormat = $FormatColors.Cyan
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Cyan
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -3311,15 +4563,15 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.type) {
                         "danger" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "success" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Cyan
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Cyan
                             break
                         }
                         default {
@@ -3458,7 +4710,12 @@ function Get-Mailbox {
         [Parameter(ParameterSetName = "Identity", Position = 2, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
         [Parameter(ParameterSetName = "Domain", Position = 2, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
         [System.Management.Automation.SwitchParameter]
-        $Raw
+        $Raw,
+
+        [Parameter(ParameterSetName = "Identity", Position = 2, Mandatory = $false, HelpMessage = "Return the reduced result (not all property values).")]
+        [Parameter(ParameterSetName = "Domain", Position = 2, Mandatory = $false, HelpMessage = "Return the reduced result (not all property values).")]
+        [System.Management.Automation.SwitchParameter]
+        $Reduced
     )
 
     begin {
@@ -3469,22 +4726,36 @@ function Get-Mailbox {
                 if ([System.String]::IsNullOrEmpty($Identity)) {
                     # In case no specific mailbox name/mail address was given, use "All".
                     $RequestedIdentity = "All"
+
+                    if ($Reduced.IsPresent) {
+                        # Set the call the endpoint for reduced results.
+                        # In the Identity paramter was specified with values for individual mailboxes, don't use the reduced entpoint at all.
+                        $UriPath = "get/mailbox/reduced/"
+                    }
                 }
                 else {
-                    # Set the requsted identity to all mail addresses (String value) specified by parameter "Identity".
+                    # Set the requested identity to all mail addresses (String value) specified by parameter "Identity".
                     $RequestedIdentity = foreach ($IdentityItem in $Identity) {
                         $IdentityItem.Address
+                    }
+                    if ($Reduced.IsPresent) {
+                        Write-MailcowHelperLog -Message "Ignoring parameter 'Reduced' for individual mailboxes." -Level Warning
                     }
                 }
                 break
             }
             "Domain" {
                 # Prepare the base Uri path.
-                $UriPath = "get/mailbox/all/"
+                if ($Reduced.IsPresent) {
+                    $UriPath = "get/mailbox/reduced/"
+                }
+                else {
+                    $UriPath = "get/mailbox/all/"
+                }
             }
             default {
                 # Should never reach this point.
-                Write-MailcowHelperLog -Message "Error - invalid parameter set name!" - Level Error
+                Write-MailcowHelperLog -Message "Error - invalid parameter set name!" -Level Error
             }
         }
     }
@@ -3516,7 +4787,7 @@ function Get-Mailbox {
             }
             default {
                 # Should never reach this point.
-                Write-MailcowHelperLog -Message "Error - invalid parameter set name!" - Level Error
+                Write-MailcowHelperLog -Message "Error - invalid parameter set name!" -Level Error
             }
         }
 
@@ -3591,12 +4862,140 @@ function Get-Mailbox {
                         $DateTimeUTC = $(Get-Date -Date "1970-01-01T00:00:00") + ([System.TimeSpan]::FromSeconds($Item.last_sso_login))
                         $DateTimeUTC.ToLocalTime()
                     }
+                    LastSogoLogin          = if ($Item.last_sogo_login -ne 0) {
+                        $DateTimeUTC = $(Get-Date -Date "1970-01-01T00:00:00") + ([System.TimeSpan]::FromSeconds($Item.last_sogo_login))
+                        $DateTimeUTC.ToLocalTime()
+                    }
                 }
                 $ConvertedItem.PSObject.TypeNames.Insert(0, "MHMailbox")
                 $ConvertedItem
             }
             # Return the result in custom format.
             $ConvertedResult
+        }
+    }
+}
+
+function Get-MailboxAntiSpamPolicy {
+    <#
+    .SYNOPSIS
+        Get blacklist or whitelist policies for a mailbox.
+
+    .DESCRIPTION
+        Get blacklist or whitelist policies for a mailbox.
+
+    .PARAMETER Identity
+        The mail address of the mailbox for which to get information.
+
+    .PARAMETER ListType
+        Either blacklist or whitelist.
+        Allowed values are: "Blacklist", "Whitelist"
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHMailboxAntiSpamPolicy -Identity user1@example.com -ListType Whitelist
+
+        Returns whitelist policies for user1@example.com
+
+    .EXAMPLE
+        Get-MHMailboxAntiSpamPolicy -ListType Blacklist
+
+        Returns blacklits policies for all mailboxes.
+
+    .INPUTS
+        System.Net.Mail.MailAddress[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-MailboxAntiSpamPolicy.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to get information.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "If specified, returns the blacklist records for the specified domain.")]
+        [ValidateSet("Blacklist", "Whitelist")]
+        [System.String]
+        $ListType,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    begin {
+        switch ($ListType) {
+            "Blacklist" {
+                $UriPath = "get/policy_bl_mailbox/"
+                break
+            }
+            "Whitelist" {
+                $UriPath = "get/policy_wl_mailbox/"
+                break
+            }
+            default {
+                # Should not reach this point.
+                throw "Error: Unknown listtype specified!"
+            }
+        }
+
+        if ([System.String]::IsNullOrEmpty($Identity)) {
+            # Get all mailboxes.
+            [System.Net.Mail.MailAddress[]]$Mailboxes = (Get-Mailbox).Username
+        }
+        else {
+            # Get the specified mailbox(s).
+            $Mailboxes = $Identity
+        }
+    }
+
+    process {
+        # Get specified list for each mailbox.
+        foreach ($MailboxItem in $Mailboxes) {
+            # Build full Uri.
+            $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($MailboxItem.Address.ToLower())
+
+            # Execute the API call.
+            $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
+
+            # Return result.
+            if (-not [System.String]::IsNullOrEmpty($Result)) {
+                $ListCount = ($Result | Measure-Object).Count
+                Write-MailcowHelperLog -Message "[$MailboxItem] returned [$ListCount] policies."
+
+                if ($Raw.IsPresent) {
+                    # Return the result in raw format.
+                    $Result
+                }
+                else {
+                    # Prepare the result in a custom format.
+                    $ConvertedResult = foreach ($Item in $Result) {
+                        $ConvertedItem = [PSCustomObject]@{
+                            Object = $Item.object
+                            Value  = $Item.value
+                            PrefId = $Item.prefid
+                        }
+                        $ConvertedItem.PSObject.TypeNames.Insert(0, "MHMailboxAntiSpamPolicy")
+                        $ConvertedItem
+                    }
+                    # Return the result in custom format.
+                    $ConvertedResult
+                }
+            }
         }
     }
 }
@@ -3643,7 +5042,11 @@ function Get-MailboxLastLogin {
         [System.Net.Mail.MailAddress[]]
         $Identity,
 
-        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "The number of days consider.")]
+        [System.Int32]
+        $Days,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
         [System.Management.Automation.SwitchParameter]
         $Raw
     )
@@ -3657,6 +5060,11 @@ function Get-MailboxLastLogin {
         foreach ($IdentityItem in $Identity) {
             # Prepare the RequestUri path.
             $RequestUriPath = $UriPath + [System.Web.HttpUtility]::UrlEncode($IdentityItem.Address)
+
+            if ($PSBoundParameters.ContainsKey('Days')) {
+                # Append the number of days, if the parameter was specified.
+                $RequestUriPath = $RequestUriPath + "/" + $Days.ToString()
+            }
 
             # Execute the API call.
             $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
@@ -4913,6 +6321,71 @@ function Get-RoutingTransport {
     }
 }
 
+function Get-RspamdAction {
+    <#
+    .SYNOPSIS
+        Returns how many messages Rspamd handled with each action.
+
+    .DESCRIPTION
+        Returns how many messages Rspamd handled with each action.
+        Greylisted messages count as soft reject.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHRspamdAction
+
+        Returns how many messages Rspamd handled with each action.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-RspamdAction.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "get/rspamd/actions"
+
+    # Execute the API call.
+    $Result = Invoke-MailcowApiRequest -UriPath $UriPath
+
+    # Return result.
+    if ($Raw.IsPresent) {
+        # Return the result in raw format.
+        $Result
+    }
+    else {
+        # Prepare the result in a custom format.
+        $ConvertedResult = foreach ($Item in $Result) {
+            $ConvertedItem = [PSCustomObject]@{
+                Action = $Item[0]
+                Count  = $Item[1]
+            }
+            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHRspamdAction")
+            $ConvertedItem
+        }
+        # Return the result in custom format.
+        $ConvertedResult
+    }
+}
+
 function Get-RspamdSetting {
     <#
     .SYNOPSIS
@@ -5242,7 +6715,7 @@ function Get-Status {
     [CmdletBinding()]
     param(
         [Parameter(Position = 0, Mandatory = $false, HelpMessage = "The area for which to get status information.")]
-        [ValidateSet("Containers", "Host", "Version", "Vmail")]
+        [ValidateSet("Containers", "Host", "PublicIP", "Version", "Vmail")]
         [System.String]
         $Status = "Version",
 
@@ -5255,7 +6728,17 @@ function Get-Status {
     $UriPath = "get/status/"
 
     # Build full Uri.
-    $RequestUriPath = $UriPath + $Status.ToLower()
+    switch ($Status) {
+        "PublicIP" {
+            # Append the correct Uri for getting the public ip.
+            $RequestUriPath = $UriPath + "host/ip"
+            break
+        }
+        default {
+            # Simply use the value of $Status as lowercase string.
+            $RequestUriPath = $UriPath + $Status.ToLower()
+        }
+    }
 
     # Execute the API call.
     $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
@@ -5273,10 +6756,25 @@ function Get-Status {
             else {
                 # Prepare the result in a custom format.
                 $ConvertedResult = foreach ($Item in $Result) {
+                    # Decide about which color to use for the state value.
+                    switch ($Item.state) {
+                        "running" {
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
+                            break
+                        }
+                        "exited" {
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
+                            break
+                        }
+                        default {
+                            $ColorFormat = "{0}"
+                        }
+                    }
+
                     $ConvertedItem = [PSCustomObject]@{
                         Type      = $Item.type
                         Container = $Item.container
-                        State     = $Item.state
+                        State     = $ColorFormat -f $Item.state
                         StartedAt = if ($Item.started_at) { (Get-Date -Date $Item.started_at) }
                         Image     = $Item.image
                     }
@@ -5313,6 +6811,29 @@ function Get-Status {
                         BootUpTime         = $BootUptIme
                         SystemTime         = $Item.system_time
                         Architecture       = $Item.architecture
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHStatus$Status")
+                    $ConvertedItem
+                }
+                # Return the result in custom format.
+                $ConvertedResult
+            }
+
+            break
+        }
+        "PublicIP" {
+            # Return result.
+            if ($Raw.IsPresent) {
+                # Return the result in raw format.
+                $Result
+            }
+            else {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    # Build the custom object.
+                    $ConvertedItem = [PSCustomObject]@{
+                        IPv4 = $Item.ipv4
+                        IPv6 = $Item.ipv6
                     }
                     $ConvertedItem.PSObject.TypeNames.Insert(0, "MHStatus$Status")
                     $ConvertedItem
@@ -5369,7 +6890,6 @@ function Get-Status {
             }
             break
         }
-
         default {
             # Should never reach this point.
             Write-MailcowHelperLog -Message "Error - unknown status type defined!" -Level Errors
@@ -5396,6 +6916,11 @@ function Get-SyncJob {
 
         Returns all sync jobs.
 
+    .EXAMPLE
+        Get-MHSyncJob -Identity user@domain.tld
+
+        Returns all sync jobs configured for user 'user@domain.tld'.
+
     .INPUTS
         Nothing
 
@@ -5413,23 +6938,227 @@ function Get-SyncJob {
     [OutputType([PSCustomObject])]
     [CmdletBinding()]
     param(
-        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Include logs for a sync job.")]
+        [Parameter(Position = 0, Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to get information.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Include logs for a sync job.")]
         [System.Management.Automation.SwitchParameter]
         $IncludeLog,
 
-        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
         [System.Management.Automation.SwitchParameter]
         $Raw
     )
 
-    if ($IncludeLog.IsPresent) {
+    begin {
         # Prepare the base Uri path.
-        $UriPath = "get/syncjobs/all"
+        $UriPath = "get/syncjobs/"
+
+        if ([System.String]::IsNullOrEmpty($Identity)) {
+            # If no identity was specified, return sync jobs for all mailboxes.
+            $RequestedIdentity = "all"
+        }
+        else {
+            $RequestedIdentity = foreach ($Item in $Identity) {
+                $Item.Address
+            }
+        }
+    }
+
+    process {
+        foreach ($IdentityItem in $RequestedIdentity) {
+            if ($IncludeLog.IsPresent) {
+                # Prepare the base Uri path.
+                $UriPath = "get/syncjobs/$IdentityItem"
+            }
+            else {
+                # Prepare the base Uri path.
+                $UriPath = "get/syncjobs/$IdentityItem/no_log"
+            }
+
+            # Execute the API call.
+            $Result = Invoke-MailcowApiRequest -UriPath $UriPath
+
+            # Return result.
+            if ($Raw.IsPresent) {
+                # Return the result in raw format.
+                $Result
+            }
+            else {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    $ConvertedItem = [PSCustomObject]@{
+                        ID                          = $Item.id
+                        Mailbox                     = $Item.user2
+                        Subfolder                   = $Item.subfolder2
+                        SourceID                    = $Item.source_id
+                        SourceHost                  = $Item.source_host
+                        SourcePort                  = $Item.source_port
+                        Active                      = [System.Boolean][System.Int32]$Item.active
+                        Success                     = [System.Boolean][System.Int32]$Item.success
+                        LastRun                     = if ($Item.last_run) { (Get-Date -Date $Item.last_run) }
+
+                        AuthMech                    = $Item.source_auth_type
+                        Encryption                  = $Item.source_enc
+                        RegexTrans2                 = $Item.regextrans2
+                        Authmd51                    = $Item.authmd51
+                        Domain2                     = $Item.domain2
+                        Exclude                     = $Item.exclude
+                        Maxage                      = $Item.maxage
+                        MinsInterval                = $Item.mins_interval
+                        MaxBytesPerSecond           = $Item.maxbytespersecond
+                        Delete2Duplicates           = $Item.delete2duplicates
+                        Delete1                     = $Item.delete1
+                        Delete2                     = $Item.delete2
+                        Automap                     = $Item.automap
+                        SkipCrossDuplicates         = $Item.skipcrossduplicates
+                        CustomParams                = $Item.custom_params
+                        Timeout1                    = $Item.timeout1
+                        Timeout2                    = $Item.timeout2
+                        SubscribeAll                = [System.Boolean][System.Int32]$Item.subscribeall
+                        Dry                         = [System.Boolean][System.Int32]$Item.dry
+                        IsRunning                   = [System.Boolean][System.Int32]$Item.is_running
+                        ExitStatus                  = $Item.exit_status
+                        Log                         = $Item.log
+                        WhenCreated                 = if ($Item.created) { (Get-Date -Date $Item.created) }
+                        WhenModified                = if ($Item.modified) { (Get-Date -Date $Item.modified) }
+
+                        Prio                        = $Item.prio
+                        SourceName                  = $Item.source_name
+                        SourceDescription           = $Item.source_description
+                        SourceEnc                   = $Item.source_enc
+                        SourceAuthType              = $Item.source_auth_type
+                        SourceCreatedBy             = $Item.source_created_by
+                        SourceScope                 = $Item.source_scope
+                        SourceOauthFlow             = $Item.source_oauth_flow
+                        SourceActive                = $Item.source_active
+                        SourceOauthTokenExpires     = $Item.source_oauth_token_expires
+                        SourceOauthLastRefreshError = $Item.source_oauth_last_refresh_error
+                        UserTokenExpires            = $Item.user_token_expires
+                        UserTokenError              = $Item.user_token_error
+                        UserTokenExists             = $Item.user_token_exists
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHSyncJob")
+                    $ConvertedItem
+                }
+                # Return the result in custom format.
+                $ConvertedResult
+            }
+        }
+    }
+}
+
+function Get-SyncJobOption {
+    <#
+    .SYNOPSIS
+        Returns the allowed imapsync options in a sync job.
+
+    .DESCRIPTION
+        Returns the allowlist of imapsync options accepted in a sync job's 'custom_params' as option.
+        Rule:
+        true = requires a non-empty values
+        false = flag without value
+        string = regular expression the whole value must match.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHSyncJobOption
+
+        Returns the allowed imapsync options in a sync job.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-SyncJobOption.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "get/syncjob_options"
+
+    # Execute the API call.
+    $Result = Invoke-MailcowApiRequest -UriPath $UriPath
+
+    # Return result.
+    if ($Raw.IsPresent) {
+        # Return the result in raw format.
+        $Result
     }
     else {
-        # Prepare the base Uri path.
-        $UriPath = "get/syncjobs/all/no_log"
+        # Prepare the result in a custom format.
+        $ResultHT = @{}
+        $Result.PSObject.Properties | ForEach-Object { $ResultHT[$_.Name] = $_.Value }
+
+        $ConvertedResult = foreach ($Item in ($ResultHT.GetEnumerator())) {
+            $ConvertedItem = $Item
+            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHSyncJobOption")
+            $ConvertedItem
+        }
     }
+    # Return the result in custom format.
+    $ConvertedResult
+}
+
+function Get-SyncJobSetting {
+    <#
+    .SYNOPSIS
+        Get the global sync job settings from mailcow server.
+
+    .DESCRIPTION
+        Get the global sync job settings from mailcow server.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHSyncJobSetting
+
+        Returns global sync job settings.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-SyncJobSetting.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "get/imapsync_settings"
 
     # Execute the API call.
     $Result = Invoke-MailcowApiRequest -UriPath $UriPath
@@ -5443,42 +7172,113 @@ function Get-SyncJob {
         # Prepare the result in a custom format.
         $ConvertedResult = foreach ($Item in $Result) {
             $ConvertedItem = [PSCustomObject]@{
-                ID                  = $Item.id
-                Mailbox             = $Item.user2
-                Subfolder           = $Item.subfolder2
-                SourceAccout        = $Item.user1
-                SourceHost          = $Item.host1
-                SourcePort          = $Item.port1
-                Active              = [System.Boolean][System.Int32]$Item.active
-                Success             = [System.Boolean][System.Int32]$Item.success
-                LastRun             = if ($Item.last_run) { (Get-Date -Date $Item.last_run) }
-
-                AuthMech            = $Item.authmech1
-                Encryption          = $Item.enc1
-                RegexTrans2         = $Item.regextrans2
-                Authmd51            = $Item.authmd51
-                Domain2             = $Item.domain2
-                Exclude             = $Item.exclude
-                Maxage              = $Item.maxage
-                MinsInterval        = $Item.mins_interval
-                MaxBytesPerSecond   = $Item.maxbytespersecond
-                Delete2Duplicates   = $Item.delete2duplicates
-                Delete1             = $Item.delete1
-                Delete2             = $Item.delete2
-                Automap             = $Item.automap
-                SkipCrossDuplicates = $Item.skipcrossduplicates
-                CustomParams        = $Item.custom_params
-                Timeout1            = $Item.timeout1
-                Timeout2            = $Item.timeout2
-                SubscribeAll        = [System.Boolean][System.Int32]$Item.subscribeall
-                Dry                 = [System.Boolean][System.Int32]$Item.dry
-                IsRunning           = [System.Boolean][System.Int32]$Item.is_running
-                ExitStatus          = $Item.exit_status
-                Log                 = $Item.log
-                WhenCreated         = if ($Item.created) { (Get-Date -Date $Item.created) }
-                WhenModified        = if ($Item.modified) { (Get-Date -Date $Item.modified) }
+                MaxParallel    = $Item.max_parallel
+                MaxBytesPerSec = $Item.max_bytes_per_second
+                MaxKbPerSec    = $Item.max_kb_per_second
             }
-            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHSyncJob")
+            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHSyncJobSetting")
+            $ConvertedItem
+        }
+        # Return the result in custom format.
+        $ConvertedResult
+    }
+}
+
+function Get-SyncJobSource {
+    <#
+    .SYNOPSIS
+        Get information about a sync job source.
+
+    .DESCRIPTION
+        Get information about a sync job source.
+
+    .PARAMETER Id
+        The id of the sync job source or 'all' to get all sync job sources.
+
+    .PARAMETER Raw
+        Return the result in raw format as returned by Invoke-WebRequest.
+
+    .EXAMPLE
+        Get-MHSyncJobSource
+
+        Returns all sync job sources.
+
+    .EXAMPLE
+        Get-MHSyncJobSource -id 2
+
+        Returns information for sync job with id 2.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Get-SyncJobSource.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "The id of the sync job source or 'all' to get all sync job sources.")]
+        [System.String]
+        $Id = "all",
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Return the result in raw format as returned by Invoke-WebRequest.")]
+        [System.Management.Automation.SwitchParameter]
+        $Raw
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "get/syncjob_source/$Id"
+
+    # Execute the API call.
+    $Result = Invoke-MailcowApiRequest -UriPath $UriPath
+
+    # Return result.
+    if ($Raw.IsPresent) {
+        # Return the result in raw format.
+        $Result
+    }
+    else {
+        # Prepare the result in a custom format.
+        $ConvertedResult = foreach ($Item in $Result) {
+            $ConvertedItem = [PSCustomObject]@{
+                ID                      = $Item.id
+                Name                    = $Item.name
+                Description             = $Item.description
+                SourceHost              = $Item.host
+                SourcePort              = $Item.port
+                SourceEncryption        = $Item.enc
+                CreatedBy               = $Item.created_by
+                Scope                   = $Item.scope
+                VerifyCert              = [System.Boolean][System.Int32]$Item.verify_cert
+                AuthType                = $Item.auth_type
+                OauthFlow               = $Item.oauth_flow
+                OauthTokenEndpoint      = $Item.oauth_token_endpoint
+                OauthAuthorizeEndpoint  = $Item.oauth_authorize_endpoint
+                OauthUserinfoEndpoint   = $Item.oauth_userinfo_endpoint
+                OauthClientId           = $Item.oauth_client_id
+                OauthCcope              = $Item.oauth_scope
+                OauthExtraParams        = $Item.oauth_extra_params
+                OauthTokenExpires       = $Item.oauth_token_expires
+                OauthLastRefreshError   = $Item.oauth_last_refresh_error
+                OauthLastRefreshAttempt = $Item.oauth_last_refresh_attempt
+                WhenCreated             = if ($Item.created) { (Get-Date -Date $Item.created) }
+                WhenModified            = if ($Item.modified) { (Get-Date -Date $Item.modified) }
+                Active                  = [System.Boolean][System.Int32]$Item.active
+                Domains                 = $Item.domains
+                Users                   = $Item.users
+                CanEdit                 = $Item.can_edit
+                HasClientSecret         = $Item.has_client_secret
+                HasAccessToken          = $Item.has_access_token
+            }
+            $ConvertedItem.PSObject.TypeNames.Insert(0, "MHSyncJobSource")
             $ConvertedItem
         }
         # Return the result in custom format.
@@ -5580,6 +7380,104 @@ function Get-TlsPolicyMap {
     }
 }
 
+function Import-DkimKey {
+    <#
+    .SYNOPSIS
+        Imports an RSA private key as the DKIM key of a domain.
+
+    .DESCRIPTION
+        Imports an RSA private key as the DKIM key of a domain.
+
+    .PARAMETER Identity
+        The name of the domain for which to import a DKIM key.
+
+    .PARAMETER FilePath
+        The path to a file containing the private key in PEM format.
+
+    .PARAMETER PrivateKeyString
+        The private key string in PEM format.
+
+    .PARAMETER DkimSelector
+        The DKIM selector string for which to set the key.
+
+    .PARAMETER Overwrite
+        Overwrite any existing DKIM key.
+
+    .EXAMPLE
+        Import-MHDkimKey
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Import-DkimKey.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = "FilePath")]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "The name of the domain for which to import a DKIM key.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [Alias("Domain")]
+        [System.String[]]
+        $Identity,
+
+        [Parameter(ParameterSetName = "FilePath", Position = 1, Mandatory = $true, HelpMessage = "The path to a file containing the private key in PEM format.")]
+        [System.IO.FileInfo]
+        $FilePath,
+
+        [Parameter(ParameterSetName = "PrivateKeyString", Position = 1, Mandatory = $true, HelpMessage = "The private key string in PEM format.")]
+        [System.String]
+        $PrivateKeyString,
+
+        [Parameter(Position = 2, Mandatory = $true, Helpmessage = "The DKIM selector string for which to set the key.")]
+        [ValidatePattern("[a-zA-Z0-9-_\.]")]
+        [System.String]
+        $DkimSelector = "dkim",
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Overwrite any existing DKIM key.")]
+        [System.Management.Automation.SwitchParameter]
+        $Overwrite
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "add/dkim_import"
+
+    if ($PSCmdlet.ParameterSetName -eq "FilePath") {
+        $PrivateKeyString = Get-Content -Path $FilePath
+    }
+
+    # Prepare the request body.
+    $Body = @{
+        domain           = $Identity
+        dkim_selector    = $DkimSelector
+        private_key_file = $PrivateKeyString
+        overwrite        = [System.Byte]$Overwrite.IsPresent
+    }
+
+    if ($PSCmdlet.ShouldProcess("RSA private key [$($RedirectUriItem.AbsoluteUri)].", "Import")) {
+        Write-MailcowHelperLog -Message "Importing RSA private key for domain [$Identity]." -Level Information
+
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Return the result.
+        $Result
+    }
+}
+
 function Initialize-MailcowHelperSession {
     <#
     .SYNOPSIS
@@ -5665,6 +7563,75 @@ function Initialize-MailcowHelperSession {
             # Should never reach this point.
             break
         }
+    }
+}
+
+function Invoke-IdentityProviderSync {
+    <#
+    .SYNOPSIS
+        Queues an identity sync run (Keycloak and LDAP) that starts within a minute.
+
+    .DESCRIPTION
+        Queues an identity sync run (Keycloak and LDAP) that starts within a minute.
+
+    .PARAMETER Mode
+        Specifies the mode for the triggered sync.
+        Allowed values: "Preview", "Run", "Force"
+        Preview: Lists the changes without applying them
+        Run:     applies changes
+        Force:  applies them without the change limit (offboarding_limit)
+
+    .EXAMPLE
+        Invoke-MHIdentityProviderSync
+
+        Queues an identity sync run (Keycloak and LDAP) that starts within a minute
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Invoke-IdentityProviderSync.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Specifies the mode for the triggered sync.")]
+        [ValidateSet("Preview", "Run", "Force")]
+        [System.String]
+        $Mode = "Preview"
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "edit/identity-provider-sync"
+
+    # Prepare the request body.
+    $Body = @{
+        attr = @{
+            mode = $Mode.ToLower()
+        }
+    }
+
+    if ($PSCmdlet.ShouldProcess("IdP sync.", "Trigger")) {
+        Write-MailcowHelperLog -Message "Triggering and IdP sync." -Level Information
+
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Return the result.
+        $Result
     }
 }
 
@@ -5839,6 +7806,244 @@ function Invoke-MailcowApiRequest {
             }
             else {
                 throw "Error connecting to mailcow server [$Computername]: [$($ErrorRecord.ErrorDetails.Message)]"
+            }
+        }
+    }
+}
+
+function Invoke-QuarantineItemAction {
+    <#
+    .SYNOPSIS
+        Release or learn quarantined messages.
+
+    .DESCRIPTION
+        Release or learn quarantined messages.
+        Release and LearnHam both deliver the message, delete the item and learn it as ham
+        LearnSpam deletes it and learns it as spam.
+
+    .PARAMETER Id
+        The id of a the quarantimed item to act on.
+
+    .PARAMETER Action
+        The action to execute on the specified quarantined item.
+        Allowed values: "Release", "LearnHam", "LearnSpam"
+
+    .EXAMPLE
+        Invoke-MHQuarantineItemAction -Id 33, 34 -Release
+
+        Release quarantined items with id 33 and 34.
+
+    .INPUTS
+        System.Int32[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Invoke-QuarantineItemAction.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of a relay host entry to update.")]
+        [System.Int32[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The action to execute on the specified quarantined item.")]
+        [ValidateSet("Release", "LearnHam", "LearnSpam")]
+        [System.String]
+        $Action
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/qitem"
+    }
+
+    process {
+        # Prepare the request body.
+        $Body = @{
+            items = $Id
+            attr  = @{
+                # Set the action diretly. That's the easy way.
+                # action = $Action.ToLower()
+                # Set the action but give a better output on the console.
+                action = switch ($Action) {
+                    "Release" {
+                        Write-MailcowHelperLog -Message "Release the message to recipient's inbox." -Level Information
+                        'release'
+                        break
+                    }
+                    "LearnHam" {
+                        Write-MailcowHelperLog -Message "Release the message to recipient's inbox and learn it as ham." -Level Information
+                        'learnham'
+                        break
+                    }
+                    "LearnSpam" {
+                        Write-MailcowHelperLog -Message "Delete the message and learn it as spam." -Level Information
+                        'learnspam'
+                        break
+                    }
+                }
+            }
+        }
+
+        if ($PSCmdlet.ShouldProcess("quarantine item(s) [$($Id -join ",")].", "Update")) {
+            Write-MailcowHelperLog -Message "Updating quarantine item(s) [$($Id -join ",")]." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $UriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
+        }
+    }
+}
+
+function Invoke-SyncJob {
+    <#
+    .SYNOPSIS
+        Triggers the specified sync job by moving it to the front of the job queue.
+
+    .DESCRIPTION
+        Triggers the specified sync job by moving it to the front of the job queue.
+
+    .PARAMETER Id
+        The id of the sync job to move to the front of the queue.
+
+    .EXAMPLE
+        Invoke-MHSyncJob -Id 3
+
+        This will move sync job with id 3 to the front of the queue.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Invoke-SyncJob.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the sync job to move to the front of the queue.")]
+        [System.Int64[]]
+        $Id
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/syncjob/run_next"
+    }
+
+    process {
+        # Make an API call for each ID.
+        foreach ($IdItem in $Id) {
+            # Prepare the request body.
+            $Body = @{
+                items = $IdItem.ToSTring()
+                attr  = @{}
+            }
+        }
+
+        if ($PSCmdlet.ShouldProcess("sync job queue.", "Move sync job")) {
+            Write-MailcowHelperLog -Message "Force token refresh." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $UriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
+        }
+    }
+}
+
+function Invoke-SyncJobTokenRefresh {
+    <#
+    .SYNOPSIS
+        Force an OAuth2 access-token refresh for a XOAUTH2 client_credentials source.
+
+    .DESCRIPTION
+        Force an OAuth2 access-token refresh for a XOAUTH2 client_credentials source.
+
+    .PARAMETER Id
+        The id of the sync source using oauth for which to refresh the token.
+
+    .EXAMPLE
+        Invoke-MHSyncJobTokenRefresh -Id 3
+
+        This will force a refresh of the OAuth2 access-token of sync source with id 3.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Invoke-SyncJobTokenRefresh.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the sync source using oauth for which to refresh the token.")]
+        [System.Int64[]]
+        $Id
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/syncjob_source/refresh_token"
+    }
+
+    process {
+        # Make an API call for each ID.
+        foreach ($IdItem in $Id) {
+            # Prepare the request body.
+            $Body = @{
+                items = $IdItem.ToSTring()
+            }
+
+            if ($PSCmdlet.ShouldProcess("sync_source $IdItem.", "Force token refresh")) {
+                Write-MailcowHelperLog -Message "Force token refresh." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
             }
         }
     }
@@ -6584,6 +8789,105 @@ function New-AliasTimeLimited {
     }
 }
 
+function New-ApiKey {
+    <#
+    .SYNOPSIS
+        Add an API key to the mailcow server.
+
+    .DESCRIPTION
+        Add an API key to the mailcow server.
+
+    .EXAMPLE
+        New-MHApiKey -Description "For MailCowHelper" -Access Read-Write -AllowFrom "192.168.1.0/24"
+
+        Creates an API key with read-write access allowed from 192.168.1.0/24 network.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/New-ApiKey.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "Description text for the API key.")]
+        [ValidateLength(0, 255)]
+        [System.String]
+        $Description,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The type of access for the API key.")]
+        [ValidateSet("Read-Only", "Read-Write")]
+        [System.String]
+        $Access,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "IP network(s) to allow access from in CIDR format.")]
+        [System.Net.IPNetwork[]]
+        $AllowFrom,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Allow the key from any IP.")]
+        [System.Management.Automation.SwitchParameter]
+        $SkipIpCheck,
+
+        [Parameter(Position = 4, Mandatory = $false, HelpMessage = "Enable or disable the API key. ")]
+        [System.Management.Automation.SwitchParameter]
+        $Enable
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "add/api-key"
+
+    # Prepare the request body.
+    $Body = @{
+        description   = $Description
+        access        = switch ($Access) {
+            "Read-Only" {
+                "ro"
+                break
+            }
+            "Read-Write" {
+                "rw"
+                break
+            }
+            default {
+                # Should not reach this point.
+            }
+        }
+        allow_from    = foreach ($Network in $AllowFrom) { $Network.ToString() }
+        skip_ip_check = "0"
+        active        = "1"
+    }
+    if ($PSBoundParameters.ContainsKey("SkipIpCheck")) {
+        $Body.skip_ip_check = if ($SkipIpCheck.IsPresent) { "1" } else { "0" }
+    }
+    if ($PSBoundParameters.ContainsKey("Enable")) {
+        $Body.active = if ($Enable.IsPresent) { "1" } else { "0" }
+    }
+
+    if ($PSCmdlet.ShouldProcess("API key.", "Add")) {
+        Write-MailcowHelperLog -Message "Adding API key." -Level Information
+
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Return the result.
+        $Result
+    }
+}
+
 function New-AppPassword {
     <#
     .SYNOPSIS
@@ -7161,7 +9465,7 @@ function New-DomainAntiSpamPolicy {
         Allows to specify multiple domain names.
 
     .PARAMETER From
-        The from email address or domain.
+        The from email address, domain or pattern
 
     .PARAMETER ListType
         Add the specified from address either to the whitelist or blacklist.
@@ -7193,7 +9497,7 @@ function New-DomainAntiSpamPolicy {
         [System.String[]]
         $Domain,
 
-        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The from email address or domain.")]
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The from email address, domain or pattern.")]
         [System.String]
         $From,
 
@@ -7558,6 +9862,192 @@ function New-ForwardingHost {
     }
 }
 
+function New-Group {
+    <#
+    .SYNOPSIS
+        Add one or more groups.
+
+    .DESCRIPTION
+        Add one or more groups.
+
+    .PARAMETER Domain
+        The name of the domain in which to create the group.
+
+    .PARAMETER Name
+        The name (unique per domain) of the new group.
+
+    .PARAMETER Description
+        A description for the new group.
+
+    .PARAMETER MailAddress
+        Full group email address.
+        If omitted, no mail address is assigned to the group.
+
+    .PARAMETER Member
+        The mail address of users to add as member to the new group.
+
+    .PARAMETER GrantSendAsFor
+        Addresses (mailbox or alias) or domain the group members are allowed to send as.
+
+    .PARAMETER AllowMemberSendAsGroup
+        If specified, members are allowed to send as the group address.
+
+    .PARAMETER SogoVisible
+        If specified, show the group address as SOGo identity (requires AllowSendAs).
+
+    .PARAMETER Internal
+        If specified, only accept mail from senders of the group's domain.
+
+    .PARAMETER TemplateId
+        The mailbox template id to use.
+
+    .PARAMETER Priority
+        The group priority. Highest priority wins if a mailbox is in several groups with a template.
+
+    .PARAMETER Disable
+        If specified, create the group in disabled state.
+
+    .EXAMPLE
+        New-MHGroup -Domain example.com -Name "DistributionGroup1" -Description "Internal mail enabled group" -MailAddress DistributionGroup1@example.com -Member user1@example.com, user2@example.com -AllowMemberSendAsGroup -Internal
+
+        This creates a group named 'DistributionGroup1' with two members. The group has a mail address that is reachable only internal (within the same domain).
+        Members of the group are allowed to send as the group.
+
+    .EXAMPLE
+        New-MHGroup -Domain example.com -Name "Allow to send as user3" -Description "Security Group for SendAs permission" -Member user1@example.com, user2@example.com -GrantSendAsFor user3@example.com
+
+        This creates a group that has no mail address but it allows the group members (user1 and user2) to send as user3@example.com.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/New-Group.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, HelpMessage = "The name of the domain in which to create the group.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [System.String]
+        $Domain,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The name (unique per domain) of the new group.")]
+        [ValidateLength(1, 100)]
+        [System.String]
+        $Name,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "A description for the new group.")]
+        [ValidateLength(1, 255)]
+        [System.String]
+        $Description,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Full group address.")]
+        [System.Net.Mail.MailAddress]
+        $MailAddress,
+
+        [Parameter(Position = 4, Mandatory = $false, HelpMessage = "The mail address of users to add as member to the new group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox", "PrimaryAddress", "SmtpAddress")]
+        [System.Net.Mail.MailAddress[]]
+        $Member,
+
+        [Parameter(Position = 5, Mandatory = $false, HelpMessage = "Addresses (mailbox or alias) or @domain the members may send as.")]
+        [MailcowHelperArgumentCompleter($("Alias", "Domain", "Mailbox"))]
+        [System.String[]]
+        $GrantSendAsFor,
+
+        [Parameter(Position = 6, Mandatory = $false, HelpMessage = "Members are allowed to send as the group address.")]
+        [System.Management.Automation.SwitchParameter]
+        $AllowMemberSendAsGroup,
+
+        [Parameter(Position = 7, Mandatory = $false, HelpMessage = "Show the group address as SOGo identity (requires AllowSendAs).")]
+        [System.Management.Automation.SwitchParameter]
+        $SogoVisible,
+
+        [Parameter(Position = 8, Mandatory = $false, HelpMessage = "Only accept mail from senders of the group's domain.")]
+        [System.Management.Automation.SwitchParameter]
+        $Internal,
+
+        [Parameter(Position = 9, Mandatory = $false, HelpMessage = "The mailbox template id to use.")]
+        [System.Int32]
+        $TemplateId,
+
+        [Parameter(Position = 10, Mandatory = $false, HelpMessage = "The group priority. Highest priority wins if a mailbox is in several groups with a template.")]
+        [System.Int32]
+        $Priority,
+
+        [Parameter(Position = 11, Mandatory = $false, HelpMessage = "Create group in disabled state.")]
+        [System.Management.Automation.SwitchParameter]
+        $Disable
+    )
+
+    # Prepare the RequestUri path.
+    $RequestUriPath = "add/mailbox-group"
+
+    # Prepare the request body.
+    $Body = @{
+        domain = $Domain
+        name   = $Name
+    }
+
+    if ($PSBoundParameters.ContainsKey("Description")) {
+        if (-not [System.String]::IsNullOrEmpty($Description)) {
+            $Body.description = $Description.Trim()
+        }
+    }
+    if ($PSBoundParameters.ContainsKey("MailAddress")) {
+        $Body.address = $MailAddress.Address
+    }
+    if ($PSBoundParameters.ContainsKey("Member")) {
+        $Body.members = foreach ($MemberItem in $Member) { $MemberItem.Address }
+    }
+    if ($PSBoundParameters.ContainsKey("GrantSendAsFor")) {
+        $Body.send_as = foreach ($GrantSendAsForItem in $GrantSendAsFor) { $GrantSendAsForItem.Address }
+    }
+    if ($PSBoundParameters.ContainsKey("AllowMemberSendAsGroup")) {
+        $Body.sender_allowed = $AllowMemberSendAsGroup.IsPresent
+    }
+    if ($PSBoundParameters.ContainsKey("SogoVisible")) {
+        $Body.sogo_visible = $SogoVisible.IsPresent
+    }
+    if ($PSBoundParameters.ContainsKey("Internal")) {
+        $Body.internal = $Internal.IsPresent
+    }
+    if ($PSBoundParameters.ContainsKey("TemplateId")) {
+        $Body.template_id = $TemplateId
+    }
+    if ($PSBoundParameters.ContainsKey("Priority")) {
+        $Body.priority = $Priority
+    }
+    if ($PSBoundParameters.ContainsKey("Disable")) {
+        $Body.active = $(-not $Disable.IsPresent)
+    }
+
+    if ($PSCmdlet.ShouldProcess("group [$Name].", "Add")) {
+        Write-MailcowHelperLog -Message "Adding group [$Name]." -Level Information
+
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $RequestUriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Return the result.
+        $Result
+    }
+}
+
 function New-Mailbox {
     <#
     .SYNOPSIS
@@ -7750,6 +10240,110 @@ function New-Mailbox {
                     Body    = $Body
                 }
                 $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function New-MailboxAntiSpamPolicy {
+    <#
+    .SYNOPSIS
+        Add a blacklist or whitelist policy for a mailbox.
+
+    .DESCRIPTION
+        Add a blacklist or whitelist policy for a mailbox.
+
+    .PARAMETER Identity
+        The mail address of the mailbox for which to add a policy
+
+    .PARAMETER From
+        The from email address, domain or pattern
+
+    .PARAMETER ListType
+        Add the specified from address either to the whitelist or blacklist.
+
+    .EXAMPLE
+        New-MHMailboxAntiSpamPolicy -Identity "user1@example.com" -From "spamexample.com" -ListType Blacklist
+
+        Adds a blacklist entry for mailbox "user1@example.com" for mails coming from "spamexample.com".
+
+    .INPUTS
+        System.String[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/New-MailboxAntiSpamPolicy.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(ParameterSetName = "Identity", Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to add a policy.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The from email address, domain or pattern.")]
+        [System.String]
+        $From,
+
+        [Parameter(Position = 2, Mandatory = $true, HelpMessage = "Add the specified from address either to the whitelist or blacklist.")]
+        [ValidateSet("Whitelist", "Blacklist")]
+        [System.String]
+        $ListType
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "add/mailbox-policy/"
+    }
+
+    process {
+        foreach ($IdentityItem in $Identity) {
+            # Prepare the RequestUri path.
+            $RequestUriPath = $UriPath
+
+            $Body = @{
+                domain      = $IdentityItem.Address
+                object_from = $From
+                object_list = switch ($ListType) {
+                    "Whitelist" {
+                        Write-MailcowHelperLog -Message "[$IdentityItem.Address] Adding address record to whitelist."
+                        "wl"
+                        break
+                    }
+                    "Blacklist" {
+                        Write-MailcowHelperLog -Message "[$IdentityItem.Address] Adding address record to blacklist."
+                        "bl"
+                        break
+                    }
+                    default {
+                        # Should never reach this point.
+                        Write-MailcowHelperLog -Message "Unknown value for parameter "List"." -Level Error
+                    }
+                }
+            }
+
+            if ($PSCmdlet.ShouldProcess("anti-spam policy for mailbox [$($IdentityItem.Address)].", "Add")) {
+                Write-MailcowHelperLog -Message "Adding anti-spam policy for mailbox [$($IdentityItem.Address)]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowHelperRequestParams = @{
+                    UriPath = $RequestUriPath
+                    Method  = "Post"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowHelperRequestParams
 
                 # Return the result.
                 $Result
@@ -8965,23 +11559,17 @@ function New-SyncJob {
     .DESCRIPTION
         Add a new sync job for a mailbox.
 
-    .PARAMETER Mailbox
+    .PARAMETER Identity
         The mail address of the mailbox for which to create a sync job.
 
-    .PARAMETER Hostname
-        The hostname of the remote mail server from where to sync.
-
-    .PARAMETER Port
-        The IMAP port number on the remote mail server.
+    .PARAMETER SourceId
+        The ID number of the sync job source
 
     .PARAMETER Username
         The username for the login on the remote mail server.
 
     .PARAMETER Password
         The password for the login on the remote mail server.
-
-    .PARAMETER Encryption
-        The type of encryption to use for the remote mail server.
 
     .PARAMETER Interval
         Interval in minutes for checking the remote mailbox.
@@ -9005,7 +11593,11 @@ function New-SyncJob {
         Exclude objects (regex).
 
     .PARAMETER CustomParameter
-        Example: --some-param=xy --other-param=yx
+        Allowlisted imapsync options as a list of option/value pairs (must be an array).
+        o is the option name without leading dashes (see GET /api/v1/get/syncjob_options), v the value.
+        The allowlist decides per option: true = a non-empty value is required,
+        false = flag without value (v must be empty), string = regular expression the whole value must match.
+        Options taking file paths are never allowed. Values are passed to imapsync as a single argument.
 
     .PARAMETER DeleteDuplicatesOnDestination
         Delete duplicates on destination (--delete2duplicates). Default is enabled.
@@ -9060,14 +11652,9 @@ function New-SyncJob {
         [System.Net.Mail.MailAddress]
         $Identity,
 
-        [Parameter(Mandatory = $true, HelpMessage = "The hostname of the remote mail server from where to sync.")]
-        [System.String]
-        $Hostname,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The IMAP port number on the remote mail server.")]
-        [ValidateRange(1, 65535)]
+        [Parameter(Mandatory = $false, HelpMessage = "The ID number for the sync job source to use for the new sync job.")]
         [System.Int32]
-        $Port = 993,
+        $SourceId,
 
         [Parameter(Mandatory = $true, HelpMessage = "The username for the login on the remote mail server.")]
         [System.Net.Mail.MailAddress]
@@ -9076,11 +11663,6 @@ function New-SyncJob {
         [Parameter(Mandatory = $true, HelpMessage = "The password for the login on the remote mail server.")]
         [System.Security.SecureString]
         $Password,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The type of encryption to use for the remote mail server.")]
-        [ValidateSet("TLS", "SSL", "PLAIN")]
-        [System.String]
-        $Encryption = "TLS",
 
         [Parameter(Mandatory = $false, HelpMessage = "Interval in minutes for checking the remote mailbox.")]
         [ValidateRange(0, 43800)]
@@ -9115,8 +11697,8 @@ function New-SyncJob {
         [System.String]
         $ExcludeObjectsRegex = "(?i)spam|(?i)junk",
 
-        [Parameter(Mandatory = $false, HelpMessage = "Example: --some-param=xy --other-param=yx")]
-        [System.String]
+        [Parameter(Mandatory = $false, HelpMessage = "Allowlisted imapsync options as a list of option/value pairs")]
+        [PSObject[]]
         $CustomParameter,
 
         [Parameter(Mandatory = $false, Helpmessage = "Delete duplicates on destination (--delete2duplicates). Default is enabled.")]
@@ -9166,11 +11748,9 @@ function New-SyncJob {
             $Body = @{
                 # Set the values that are either mandatory parameters or have a default parameter value.
                 username            = $IdentityItem.Address
-                host1               = $Hostname
-                port1               = $Port.ToString()
+                source_id           = $SourceId
                 user1               = $Username.Address
                 password1           = $Password | ConvertFrom-SecureString -AsPlainText
-                enc1                = $Encryption.ToUpper() # must be upper case, because otherwise "access_denied" is returned.
                 mins_interval       = $Interval.ToString()
                 maxage              = $MaxAge.ToString()
                 maxbytespersecond   = $MaxBytesPerSecond.ToString()
@@ -9194,7 +11774,7 @@ function New-SyncJob {
                 $Body.subfolder2 = $TargetSubfolder.Trim()
             }
             if ($PSBoundParameters.ContainsKey("CustomParameter")) {
-                $Body.custom_params = $CustomParameter.Trim()
+                $Body.custom_params = $CustomParameter
             }
             if ($PSBoundParameters.ContainsKey("Enable")) {
                 $Body.active = if ($Enable.IsPresent) { "1" } else { "0" }
@@ -9223,6 +11803,262 @@ function New-SyncJob {
 
             if ($PSCmdlet.ShouldProcess("Sync job for [$($IdentityItem.Address)].", "Add")) {
                 Write-MailcowHelperLog -Message "Adding sync job for [$($IdentityItem.Address)]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $RequestUriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function New-SyncJobSource {
+    <#
+    .SYNOPSIS
+        Add a new sync job source for imap sync.
+
+    .DESCRIPTION
+        Add a new sync job source for imap sync.
+
+    .PARAMETER Name
+        The name of the sync job source.
+
+    .PARAMETER Description
+        Free text shown in the UI, max. 255 characters.
+
+    .PARAMETER Hostname
+        The hostname of the remote mail server from where to sync
+
+    .PARAMETER Port
+        The IMAP port number on the remote mail server.
+
+    .PARAMETER Encryption
+        The type of encryption to use for the remote mail server.
+
+    .PARAMETER SkipVerifyCert
+        If specified, disables the server certificate check.
+
+    .PARAMETER AuthenticationType
+        Authentication mechanism.
+
+    .PARAMETER OAuthFlow
+        XOAUTH2 grant type.
+
+    .PARAMETER OAuthAuthorizeEndpoint
+        Authorize URL, required for authorization_code. Must be an https:// URL without credentials and with a valid hostname.
+
+    .PARAMETER OAuthTokenEndpoint
+        Token URL, required for XOAUTH2. Must be an https:// URL without credentials and with a valid hostname.
+
+    .PARAMETER OAuthUserinfoEndpoint
+        Optional identity endpoint for authorization_code (used when the token response has no usable id_token). Must be an https:// URL without credentials and with a valid hostname.
+
+    .PARAMETER OAuthClientId
+        OAuth2 client id, required for XOAUTH2.
+
+    .PARAMETER OAuthClientSecret
+        OAuth2 client secret.
+
+    .PARAMETER OAuthScope
+        OAuth2 scope, required for XOAUTH2.
+
+    .PARAMETER OAuthExtraParams
+        Optional extra token request parameters
+
+    .PARAMETER Scope
+        The target scope.
+
+    .PARAMETER Domain
+        The name of the domain when scope is domain.
+
+    .PARAMETER Mailbox
+        The mail address of the mailbox when scope is user.
+
+    .PARAMETER Enable
+        Enable or disable the sync job source.
+
+    .EXAMPLE
+        New-MHSyncJobSource -Name "New sync job" -Hostname "imap.source.tld"
+
+        Adds a new sync job source with source server imap.source.tld.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/New-SyncJobSource.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true, HelpMessage = "The name of the sync job source.")]
+        [ValidateLength(1, 100)]
+        [System.String]
+        $Name,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Free text shown in the UI, max. 255 characters.")]
+        [ValidateLength(1, 255)]
+        [System.String]
+        $Description,
+
+        [Parameter(Mandatory = $true, HelpMessage = "The hostname of the remote mail server from where to sync.")]
+        [ValidateLength(1, 253)]
+        [System.String]
+        $Hostname,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The IMAP port number on the remote mail server.")]
+        [ValidateRange(1, 65535)]
+        [System.Int32]
+        $Port = 993,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The type of encryption to use for the remote mail server.")]
+        [ValidateSet("TLS", "SSL", "PLAIN")]
+        [System.String]
+        $Encryption = "TLS",
+
+        [Parameter(Mandatory = $false, Helpmessage = "If specified, disables the server certificate check.")]
+        [System.Management.Automation.SwitchParameter]
+        $SkipVerifyCert,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Authentication mechanism.")]
+        [ValidateSet("PLAIN", "LOGIN", "CRAM-MD5", "XOAUTH2")]
+        [System.String]
+        $AuthenticationType = "LOGIN",
+
+        [Parameter(Mandatory = $false, HelpMessage = "XOAUTH2 grant type.")]
+        [ValidateSet("client_credentials", "authorization_code")]
+        [System.String]
+        $OAuthFlow,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Authorize URL, required for authorization_code. Must be an https:// URL without credentials and with a valid hostname.")]
+        [System.Uri]
+        $OAuthAuthorizeEndpoint,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Token URL, required for XOAUTH2. Must be an https:// URL without credentials and with a valid hostname.")]
+        [System.Uri]
+        $OAuthTokenEndpoint,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Optional identity endpoint for authorization_code (used when the token response has no usable id_token). Must be an https:// URL without credentials and with a valid hostname.")]
+        [System.Uri]
+        $OAuthUserinfoEndpoint,
+
+        [Parameter(Mandatory = $false, HelpMessage = "OAuth2 client id, required for XOAUTH2.")]
+        [System.String]
+        $OAuthClientId,
+
+        [Parameter(Mandatory = $false, HelpMessage = "OAuth2 client secret.")]
+        [System.Security.SecureString]
+        $OAuthClientSecret,
+
+        [Parameter(Mandatory = $false, HelpMessage = "OAuth2 scope, required for XOAUTH2.")]
+        [System.String]
+        $OAuthScope,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Optional extra token request parameters.")]
+        [System.Collections.Hashtable]
+        $OAuthExtraParams,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The target scope.")]
+        [ValidateSet("All", "Domain", "User")]
+        [System.String]
+        $Scope = "All",
+
+        [Parameter(Mandatory = $false, HelpMessage = "The name of the domain when scope is domain.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [System.String[]]
+        $Domain,
+
+        [Parameter(Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox when scope is user.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Mailbox,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Enable or disable the sync job.")]
+        [System.Management.Automation.SwitchParameter]
+        $Enable
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "add/syncjob_source"
+    }
+
+    process {
+        foreach ($IdentityItem in $Identity) {
+            # Prepare the RequestUri path.
+            $RequestUriPath = $UriPath
+
+            # Prepare the request body.
+            $Body = @{
+                # Set the values that are either mandatory parameters or have a default parameter value.
+                name        = $Name
+                description = $Description
+                host        = $Hostname
+                port        = $Port.ToString()
+                enc         = $Encryption.ToUpper() # must be upper case, because otherwise "access_denied" is returned.
+            }
+
+            # Set values based on what was provided by parameters.
+            if ($PSBoundParameters.ContainsKey("SkipVerifyCert")) {
+                $Body.attr.verify_cert = if ( $SkipVerifyCert.IsPresent) { "0" } else { "1" }
+            }
+            if ($PSBoundParameters.ContainsKey("AuthenticationType")) {
+                $Body.attr.auth_type = $AuthenticationType
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthFlow")) {
+                $Body.attr.oauth_flow = $OAuthFlow
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthAuthorizeEndpoint")) {
+                $Body.attr.oauth_authorize_endpoint = $OAuthAuthorizeEndpoint
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthTokenEndpoint")) {
+                $Body.attr.oauth_token_endpoint = $OAuthTokenEndpoint
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthUserinfoEndpoint")) {
+                $Body.attr.oauth_userinfo_endpoint = $OAuthUserinfoEndpoint
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthClientId")) {
+                $Body.attr.oauth_client_id = $OAuthClientId
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthClientSecret")) {
+                $Body.attr.oauth_client_secret = $OAuthClientSecret | ConvertFrom-SecureString -AsPlainText
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthScope")) {
+                $Body.attr.oauth_scope = $OAuthScope
+            }
+            if ($PSBoundParameters.ContainsKey("OAuthExtraParams")) {
+                $Body.attr.oauth_extra_params = $OAuthExtraParams
+            }
+            if ($PSBoundParameters.ContainsKey("Scope")) {
+                $Body.attr.scope = $Scope
+            }
+            if ($PSBoundParameters.ContainsKey("Domain")) {
+                $Body.attr.domains = $Domain
+            }
+            if ($PSBoundParameters.ContainsKey("Mailbox")) {
+                $Body.attr.users = foreach ($Item in $Mailbox) { $Item.Address }
+            }
+            if ($PSBoundParameters.ContainsKey("Enable")) {
+                $Body.attr.active = $Enable.IsPresent
+            }
+
+            if ($PSCmdlet.ShouldProcess("[$($Id -join ",")].", "Add sync job source")) {
+                Write-MailcowHelperLog -Message "Adding sync job id [$($Id -join ",")]." -Level Information
 
                 # Execute the API call.
                 $InvokeMailcowApiRequestParams = @{
@@ -9766,6 +12602,75 @@ function Remove-AliasTimeLimited {
                 # Execute the API call.
                 $InvokeMailcowApiRequestParams = @{
                     UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Remove-ApiKey {
+    <#
+    .SYNOPSIS
+        Remove one or more API keys from the mailcow server.
+
+    .DESCRIPTION
+        Remove one or more API keys from the mailcow server.
+
+    .PARAMETER Id
+        The ID number of the API key record to delete.
+
+    .EXAMPLE
+        Remove-MHApiKey -Id 8
+
+        Removes API key ID number 8.
+
+    .INPUTS
+        System.Int32[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Remove-ApiKey.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The ID number of the API key record to delete.")]
+        [System.Int32[]]
+        $Id
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "delete/api-key"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Prepare the RequestUri path.
+            $RequestUriPath = $UriPath
+
+            # Prepare the request body.
+            $Body = $IdItem
+
+            if ($PSCmdlet.ShouldProcess("API key [$IdItem].", "Delete")) {
+                Write-MailcowHelperLog -Message "Deleting API key [$IdItem]." -Level Warning
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $RequestUriPath
                     Method  = "POST"
                     Body    = $Body
                 }
@@ -10360,6 +13265,340 @@ function Remove-ForwardingHost {
     }
 }
 
+function Remove-Group {
+    <#
+    .SYNOPSIS
+        Delete one or more groups.
+
+    .DESCRIPTION
+        Delete one or more groups.
+
+    .PARAMETER Id
+        The mail address of the group to be deleted.
+
+    .EXAMPLE
+        Remove-MHGroup -Identity 7
+
+        Deletes the group with id 7.
+
+    .INPUTS
+        System.Int64[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Remove-Group.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to delete.")]
+        [System.Int64[]]
+        $Id
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "delete/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Prepare the RequestUri path.
+            $RequestUriPath = $UriPath
+
+            # Prepare the request body.
+            $Body = $IdItem
+
+            if ($PSCmdlet.ShouldProcess("group [$IdItem].", "Delete")) {
+                Write-MailcowHelperLog -Message "Deleting group [$IdItem]." -Level Warning
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $RequestUriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Remove-GroupImapPermission {
+    <#
+    .SYNOPSIS
+        Remove permission to access a mailbox using IMAP for a mailcow group.
+
+    .DESCRIPTION
+        Remove permission to access a mailbox using IMAP for a mailcow group.
+
+    .PARAMETER Id
+        The id of the group for which to remove permission.
+
+    .PARAMETER Owner
+        The mail address of the mailbox from where to remove access permission for the group.
+
+    .EXAMPLE
+        Remove-MHGroupImapPermission -Id 6 -Owner SharedMailbox@example.com
+
+        Removes access to mailbox 'SharedMailbox@example.com' for members of group with id 6.
+
+    .INPUTS
+        System.Int64
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-GroupImapPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The new name (unique per domain) of the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Owner
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Get the current imap_grants of the group.
+            Write-MailcowHelperLog -Message "Get current imap_grants for group id [$IdItem]."
+            [Array]$CurrentImapGrants = (Get-GroupImapPermission -Id $IdItem -Raw).imap_grants | Select-Object -Property owner, rights, subscribe
+
+            # Prepare the request body.
+            $Body = @{
+                items = $Id
+                attr  = @{
+                    # Set the imap_grants to what it is currently.
+                    imap_grants = $CurrentImapGrants
+                }
+            }
+
+            # Remove any entry from imap_grants where the owner matches.
+            foreach ($OwnerItem in $Owner) {
+                if ($Body.attr.imap_grants.Owner -contains $OWnerItem.Address) {
+                    # Remove the owner in $OwnerItem from the list of granted IMAP permission.
+                    Write-MailcowHelperLog -Message "Remove entry for owner [$($OwnerItem.Address)]."
+                    [Array]$Body.attr.imap_grants = $Body.attr.imap_grants | Where-Object { $_.Owner -ne $OwnerItem.Address }
+                }
+                else {
+                    Write-MailcowHelperLog -Message "No IMAP permission entry for owner [$($OwnerItem.Address)]." -Level Information
+                }
+            }
+
+            # Check wheter anything was changed.
+            if ($CurrentImapGrants.count -eq $Body.attr.imap_grants.count) {
+                Write-MailcowHelperLog -Message "Nothing was changed." -Level Warning
+            }
+            else {
+                if ($PSCmdlet.ShouldProcess("group [$Id].", "Update")) {
+                    # Make sure imap_grants is an array.
+                    if ($Body.attr.imap_grants.count -eq 0) { $Body.attr.imap_grants = @() }
+
+                    Write-MailcowHelperLog -Message "Updating group [$($Id -join ",")]." -Level Information
+
+                    # Execute the API call.
+                    $InvokeMailcowApiRequestParams = @{
+                        UriPath = $UriPath
+                        Method  = "POST"
+                        Body    = $Body
+                    }
+                    $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                    # Return the result.
+                    $Result
+                }
+            }
+        }
+    }
+}
+
+function Remove-GroupSogoPermission {
+    <#
+    .SYNOPSIS
+        Remove permission to access a mailbox using SOGo for a mailcow group.
+
+    .DESCRIPTION
+        Remove permission to access a mailbox using SOGo for a mailcow group.
+
+    .PARAMETER Id
+        The id of the group for which to remove permission.
+
+    .PARAMETER Owner
+        The mail address of the mailbox from where to remove access permission for the group.
+
+    .EXAMPLE
+        Remove-MHGroupSogoPermission -Id 6 -Owner SharedMailbox@example.com
+
+        Removes access to mailbox 'SharedMailbox@example.com' for members of group with id 6.
+
+    .INPUTS
+        System.Int64
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-GroupSogoPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The new name (unique per domain) of the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Owner
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Get the current sogo_grants of the group.
+            Write-MailcowHelperLog -Message "Get current sogo_grants for group id [$IdItem]."
+            [Array]$CurrentSogoGrants = (Get-GroupSogoPermission -Id $IdItem -Raw).sogo_grants | Select-Object -Property owner, rights, subscribe
+
+            # Prepare the request body.
+            $Body = @{
+                items = $Id
+                attr  = @{
+                    # Set the sogo_grants to what it is currently.
+                    sogo_grants = $CurrentSogoGrants
+                }
+            }
+
+            # Remove any entry from sogo_grants where the owner matches.
+            foreach ($OwnerItem in $Owner) {
+                if ($Body.attr.sogo_grants.Owner -contains $OWnerItem.Address) {
+                    # Remove the owner in $OwnerItem from the list of granted SOGo permission.
+                    Write-MailcowHelperLog -Message "Remove entry for owner [$($OwnerItem.Address)]."
+                    [Array]$Body.attr.sogo_grants = $Body.attr.sogo_grants | Where-Object { $_.Owner -ne $OwnerItem.Address }
+                }
+                else {
+                    Write-MailcowHelperLog -Message "No SOGo permission entry for owner [$($OwnerItem.Address)]." -Level Information
+                }
+            }
+
+            # Check wheter anything was changed.
+            if ($CurrentSogoGrants.count -eq $Body.attr.sogo_grants.count) {
+                Write-MailcowHelperLog -Message "Nothing was changed." -Level Warning
+            }
+            else {
+                if ($PSCmdlet.ShouldProcess("group [$Id].", "Update")) {
+                    # Make sure sogo_grants is an array.
+                    if ($Body.attr.sogo_grants.count -eq 0) { $Body.attr.sogo_grants = @() }
+
+                    Write-MailcowHelperLog -Message "Updating group [$($Id -join ",")]." -Level Information
+
+                    # Execute the API call.
+                    $InvokeMailcowApiRequestParams = @{
+                        UriPath = $UriPath
+                        Method  = "POST"
+                        Body    = $Body
+                    }
+                    $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                    # Return the result.
+                    $Result
+                }
+            }
+        }
+    }
+}
+
+function Remove-IdentityProviderConfig {
+    <#
+    .SYNOPSIS
+        Deletes all Identity Provider settings, mailbox links and the sync history. Refused while any mailbox uses an external provider.
+
+    .DESCRIPTION
+        Deletes all Identity Provider settings, mailbox links and the sync history. Refused while any mailbox uses an external provider.
+
+    .EXAMPLE
+        Remove-MHIdentityProviderConfig
+
+        Deletes all Identity Provider settings, mailbox links and the sync history. Refused while any mailbox uses an external provider.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Remove-IdentityProviderConfig.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param()
+
+    # Prepare the base Uri path.
+    $UriPath = "delete/identity-provider"
+
+    # Prepare the request body. In this case just an empty JSON array.
+    $Body = ConvertTo-Json @()
+
+    if ($PSCmdlet.ShouldProcess("identity-provider configuration.", "Delete")) {
+        Write-MailcowHelperLog -Message "Deleting identity-provider configuration." -Level Warning
+
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Return the result.
+        $Result
+    }
+}
+
 function Remove-Mailbox {
     <#
     .SYNOPSIS
@@ -10434,6 +13673,69 @@ function Remove-Mailbox {
                 # Return the result.
                 $Result
             }
+        }
+    }
+}
+
+function Remove-MailboxAntiSpamPolicy {
+    <#
+    .SYNOPSIS
+        Remove one ore more blacklist or whitelist policies for a mailbox.
+
+    .DESCRIPTION
+        Remove one ore more blacklist or whitelist policies for a mailbox.
+
+    .PARAMETER Id
+        The id of the policy to remove.
+
+    .EXAMPLE
+        Remove-MHMailboxAntiSpamPolicy -Id 17
+
+        Removes policy with id 17.
+
+    .INPUTS
+        System.String[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Remove-MailboxAntiSpamPolicy.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, HelpMessage = "The id of the policy to remove.")]
+        [System.Int32[]]
+        $Id
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "delete/mailbox-policy/"
+    }
+
+    process {
+        # Prepare the request body.
+        $Body = $Id
+
+        if ($PSCmdlet.ShouldProcess("AntiSpam policy [$($Id -join ", ")]", "Delete")) {
+            Write-MailcowHelperLog -Message "Deleting AntiSpam policy [$($Id -join ", ")]." -Level Warning
+            # Execute the API call.
+            $InvokeMailcowHelperRequestParams = @{
+                UriPath = $UriPath
+                Method  = "Post"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowHelperRequestParams
+
+            # Return the result.
+            $Result
         }
     }
 }
@@ -10763,8 +14065,14 @@ function Remove-Queue {
 
     if ($PSCmdlet.ShouldProcess("mail queue.", "Delete")) {
         Write-MailcowHelperLog -Message "Deleting all mails in the queue." -Level Warning
+
         # Execute the API call.
-        $Result = Invoke-MailcowApiRequest -UriPath $UriPath -Method Post -Body $Body
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
 
         # Return the result.
         $Result
@@ -11273,6 +14581,75 @@ function Remove-SyncJob {
     }
 }
 
+function Remove-SyncJobSource {
+    <#
+    .SYNOPSIS
+        Remove one or more sync job sources from the mailcow server.
+
+    .DESCRIPTION
+        Remove one or more sync job sources from the mailcow server.
+
+    .PARAMETER Id
+        The ID number for the sync job source to delete.
+
+    .EXAMPLE
+        Remove-MHSyncJobSource -Id 8
+
+        Removes sync job with ID number 8.
+
+    .INPUTS
+        System.Int32[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Remove-SyncJobSource.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The ID number for the sync job source to delete.")]
+        [System.Int32[]]
+        $Id
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "delete/syncjob_source"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Prepare the RequestUri path.
+            $RequestUriPath = $UriPath
+
+            # Prepare the request body.
+            $Body = $IdItem
+
+            if ($PSCmdlet.ShouldProcess("syncjob [$IdItem].", "Delete")) {
+                Write-MailcowHelperLog -Message "Deleting syncjob source [$IdItem]." -Level Warning
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $RequestUriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
 function Remove-TlsPolicyMap {
     <#
     .SYNOPSIS
@@ -11331,6 +14708,180 @@ function Remove-TlsPolicyMap {
             # Execute the API call.
             $InvokeMailcowApiRequestParams = @{
                 UriPath = $UriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
+        }
+    }
+}
+
+function Rename-IdentityLink {
+    <#
+    .SYNOPSIS
+        Removes the link of a mailbox to its Identity Provider user.
+
+    .DESCRIPTION
+        Removes the link of a mailbox to its Identity Provider user.
+
+    .PARAMETER Identity
+        The mail address of the mailbox for which to remove the IdP link.
+
+    .EXAMPLE
+        Rename-MHIdentityLink -Identity "user1@example.com"
+
+        Removes the IdP link for user1@exmample.com.
+
+    .INPUTS
+        System.Net.Mail.MailAddress[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Rename-IdentityLink.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox for which to remove the IdP link.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "delete/identity-link"
+    }
+
+    process {
+        # Prepare the RequestUri path.
+        $RequestUriPath = $UriPath
+
+        # Prepare the request body.
+        $Body = foreach ($IdentityItem in $Identity) {
+            $IdentityItem.Address
+            Write-MailcowHelperLog -Message "Adding address [$($IdentityItem.Address)] to job queue."
+        }
+
+        if ($PSCmdlet.ShouldProcess("identity-link for [$($Identity.Count)] mailbox user.", "Delete")) {
+            Write-MailcowHelperLog -Message "Delete identity-link for [$($Identity.Count)] mailbox user." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $RequestUriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
+        }
+    }
+}
+
+function Rename-Mailbox {
+    <#
+    .SYNOPSIS
+        Rename the local part of a mailbox's mail address (the part before the @).
+
+    .DESCRIPTION
+        Rename the local part of a mailbox's mail address (the part before the @).
+
+    .PARAMETER Identity
+        The mail address of the mailbox to rename.
+
+    .PARAMETER NewName
+        The local part of the of the username (the part before the @).
+
+    .PARAMETER CreateAlias
+        Create an alias from the old to the new address.
+
+    .EXAMPLE
+        Rename-MHMailbox -Identity "user1@example.com" -NewName "user2"
+
+        Renames the mailbox of user1@example.com to user2@example.com
+
+    .EXAMPLE
+        Rename-MHMailbox -Identity "user1@example.com" -NewName "user2" -CreateAlias
+
+        Renames the mailbox of user1@example.com to user2@example.com and creates an alias with "user1@example.com" for the new mailbox name.
+
+    .INPUTS
+        System.Net.Mail.MailAddress[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Rename-Mailbox.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox to rename.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Identity,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "The local part of the of the username (the part before the @).")]
+        [System.String]
+        $NewName,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "Create an alias from the old to the new address.")]
+        [System.Management.Automation.SwitchParameter]
+        $CreateAlias
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/rename-mbox"
+    }
+
+    process {
+        # Prepare the RequestUri path.
+        $RequestUriPath = $UriPath
+
+        # Prepare the request body.
+        $Body = @{
+            # Assign all mail addresses to the "items" attribute.
+            items = @()
+            attr  = @{
+                domain         = $Identity.Host
+                old_local_part = $Identity.User
+                new_local_part = $Name
+            }
+        }
+        if ($PSBoundParameters.ContainsKey("CreateAlias")) {
+            if ($CreateAlias.IsPresent) {
+                Write-MailcowHelperLog -Message "Creating alias for new name.."
+                $Body.attr.create_alias = 1
+            }
+        }
+
+        if ($PSCmdlet.ShouldProcess("mailbox [$($Identity.Address)]", "Rename")) {
+            Write-MailcowHelperLog -Message "[$($Identity.Address))] Rename mailbox ." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $RequestUriPath
                 Method  = "POST"
                 Body    = $Body
             }
@@ -12059,6 +15610,162 @@ function Set-AliasTimeLimited {
 
             if ($PSCmdlet.ShouldProcess("time-limited alias [$($IdentityItem.Address)].", "Update")) {
                 Write-MailcowHelperLog -Message "Updating time-limited alias [$($IdentityItem.Address)]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Set-ApiKey {
+    <#
+    .SYNOPSIS
+        Updates an Api key.
+
+    .DESCRIPTION
+        Updates an Api key.
+
+    .PARAMETER Id
+        The Api key id.
+
+    .PARAMETER Description
+        Description text for the API key.
+
+    .PARAMETER Access
+        The type of access for the API key.
+        Allowed values are "Read-Only" and "Read-Write".
+
+    .PARAMETER AllowFrom
+        IP network(s) to allow access from in CIDR format.
+
+    .PARAMETER SkipIpCheck
+        Allow the key from any IP.
+
+    .PARAMETER Enable
+        Enable or disable the API key.
+
+    .PARAMETER RegenerateKey
+        Regenerates the API key.
+
+    .EXAMPLE
+        Set-MHApiKey -Id 3 -RegenerateKey
+
+        Regenerate the API key for API key with ID 3.
+
+    .EXAMPLE
+        Set-MHApiKey -Id 5 -Description "Used by MailcowHelper"
+
+        Sets the description for API key with ID 5.
+
+    .EXAMPLE
+        Get-MHApiKey | Set-MHApiKey -AllowFrom 192.168.1.0/24 -SkipIpCheck:$false
+
+        Sets all existing API keys to allow usage only from network 192.168.1.0/24.
+
+    .INPUTS
+        System.String
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-ApiKey.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The Api key id.")]
+        [Alias("ApiKeyId")]
+        [System.Int32[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "Description text for the API key.")]
+        [ValidateLength(0, 255)]
+        [System.String]
+        $Description,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "The type of access for the API key.")]
+        [ValidateSet("Read-Only", "Read-Write")]
+        [System.String]
+        $Access,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "IP network(s) to allow access from in CIDR format.")]
+        [System.Net.IPNetwork[]]
+        $AllowFrom,
+
+        [Parameter(Position = 4, Mandatory = $false, HelpMessage = "Allow the key from any IP.")]
+        [System.Management.Automation.SwitchParameter]
+        $SkipIpCheck,
+
+        [Parameter(Position = 5, Mandatory = $false, HelpMessage = "Enable or disable the API key.")]
+        [System.Management.Automation.SwitchParameter]
+        $Enable,
+
+        [Parameter(Position = 6, Mandatory = $false, HelpMessage = "Regenerates the API key.")]
+        [System.Management.Automation.SwitchParameter]
+        $RegenerateKey
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/api-key"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Prepare the request body.
+            $Body = @{
+                # Assign all mail addresses to the "items" attribute.
+                items = $IdItem
+                attr  = @{}
+            }
+            if ($PSBoundParameters.ContainsKey("Description")) {
+                $Body.attr.description = $Description
+            }
+            if ($PSBoundParameters.ContainsKey("Access")) {
+                $Body.attr.access = switch ($Access) {
+                    "Read-Only" {
+                        "ro"
+                        break
+                    }
+                    "Read-Write" {
+                        "rw"
+                        break
+                    }
+                    default {
+                        # Should not reach this point.
+                    }
+                }
+            }
+            if ($PSBoundParameters.ContainsKey("AllowFrom")) {
+                $Body.attr.allow_from = foreach ($Network in $AllowFrom) { $Network.ToString() }
+            }
+            if ($PSBoundParameters.ContainsKey("SkipIpCheck")) {
+                $Body.attr.skip_ip_check = if ($SkipIpCheck.IsPresent) { "1" } else { "0" }
+            }
+            if ($PSBoundParameters.ContainsKey("Enable")) {
+                $Body.attr.active = if ($Enable.IsPresent) { "1" } else { "0" }
+            }
+            if ($PSBoundParameters.ContainsKey("RegenerateKey")) {
+                $Body.attr.regen_key = if ($RegenerateKey.IsPresent) { "1" } else { "0" }
+            }
+
+            if ($PSCmdlet.ShouldProcess("mailcow admin user account [$Identity].", "Update")) {
+                Write-MailcowHelperLog -Message "Updating admin user account [$Identity]." -Level Information
 
                 # Execute the API call.
                 $InvokeMailcowApiRequestParams = @{
@@ -12808,7 +16515,7 @@ function Set-DomainFooter {
         Footer in plain text format.
 
     .PARAMETER ExcludeMailbox
-        One or more m address(es) to be excluded from the domain wide footer.
+        One or more mail address(es) in the domain to be excluded from the domain wide footer.
 
     .PARAMETER SkipFooterForReplies
         Don't add footer on reply messages.
@@ -12818,6 +16525,17 @@ function Set-DomainFooter {
 
         This will read the content of the html file "C:\Temp\example-com-footer.html" and set it as footer for the domain "example.com"
         The footer will not be added on reply messages.
+
+    .EXAMPLE
+        Set-MHDomainFooter -Identity "example.com" -PlainFooter (Get-Content -Path "C:\Temp\example-com-footer.txt")
+
+        This will read the content of the textfile "C:\Temp\example-com-footer.txt" and set it as footer for the domain "example.com"
+        The footer will be added also to replay messages.
+
+    .EXAMPLE
+        Set-MHDomainFooter -Identity "example.com" -HtmlFooter "" -PlainFooter "" -SkipFooterForReplies:$false
+
+        This will reset the domain wide footer for domain "example.com" to defaults (no footer at all).
 
     .INPUTS
         System.String[]
@@ -13491,6 +17209,643 @@ function Set-ForwardingHost {
 
             if ($PSCmdlet.ShouldProcess("forwarding host [$HostnameItem].", "Update")) {
                 Write-MailcowHelperLog -Message "Updating forwarding host [$HostnameItem]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Set-GlobalQuarantineSetting {
+    <#
+    .SYNOPSIS
+        Updates the global quarantine settings.
+
+    .DESCRIPTION
+        Updates the global quarantine settings.
+
+        Important note: Values not specified are reset to default values. This is a limitation of the API.
+        Also it is not possible to retrieve the current settings via API. So use on your own risk and know what you do.
+
+    .PARAMETER RetentionSize
+        The number of items kept per mailbox; 0 disables the quarantine. Default by MailcowHelper is 10000.
+
+    .PARAMETER MaxItemSize
+        The maximum size in MiB of a quarantined message; 0 disables the quarantine. Default by MailcowHelper is 100 MiB.
+
+    .PARAMETER MaxScore
+        Disables notification for messages with a higher spam score; empty = no limit.
+
+    .PARAMETER MaxAge
+        The number of days an item is kept; 0 or less becomes 365. Default by MailcowHelper is 365 days.
+
+    .PARAMETER ReleaseFormat
+        Deliver released messages as they are or as an attachment of a new message. Default is 'Raw'.
+
+    .PARAMETER ExcludeDomain
+        The name of the domain or alias domain to exclude from quarantine.
+
+    .PARAMETER Sender
+        The sender address to use for notification.
+
+    .PARAMETER Subject
+        The subject of the notification.
+
+    .PARAMETER BccNotfication
+        The address that gets a copy of every notification
+
+    .PARAMETER RedirectRecipient
+        The address that gets all notifications instead of the mailbox.
+
+    .PARAMETER HtmlTemplate
+        HTML template of the notification.
+
+    .EXAMPLE
+        Set-MHGlobalQuarantineSetting -MaxAge 90
+
+        Set the global quarantine to keep messages for a maximum of 90 days. All other values are reset to default.
+
+    .EXAMPLE
+        $HTMLTemplate = Get-Content -Path C:\Temp\MyNotifcationTemplate.html
+        Set-MHGlobalQuarantineSetting -HTMLTemplate $HTMLTemplate
+
+        Set the global quarantine HTML Template to the content of C:\Temp\MyNotifcationTemplate.html
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-GlobalQuarantineSetting.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "The number of items kept per mailbox; 0 disables the quarantine. Default by MailcowHelper is 10000.")]
+        [System.Int64]
+        $RetentionSize = 10000,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "The maximum size in MiB of a quarantined message; 0 disables the quarantine. Default by MailcowHelper is 100 MiB.")]
+        [System.Int64]
+        $MaxItemSize = 100,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "Disables notification for messages with a higher spam score; empty = no limit.")]
+        [System.Int64]
+        $MaxScore,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "The number of days an item is kept; 0 or less becomes 365. Default by MailcowHelper is 365 days.")]
+        [System.Int64]
+        $MaxAge = 365,
+
+        [Parameter(Position = 4, Mandatory = $false, HelpMessage = "Deliver released messages as they are or as an attachment of a new message. Default is 'Raw'.")]
+        [ValidateSet("Raw", "Attachment")]
+        [System.String]
+        $ReleaseFormat = "Raw",
+
+        [Parameter(Position = 5, Mandatory = $true, HelpMessage = "The name of the domain or alias domain to exclude from quarantine.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [Alias("Domain")]
+        [System.String[]]
+        $ExcludeDomain,
+
+        [Parameter(Position = 6, Mandatory = $false, HelpMessage = "The sender address to use for notification.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress]
+        $Sender,
+
+        [Parameter(Position = 7, Mandatory = $false, HelpMessage = "The subject of the notification.")]
+        [ValidateLength(0, 255)]
+        [System.String]
+        $Subject,
+
+        [Parameter(Position = 8, Mandatory = $false, HelpMessage = "The address that gets a copy of every notification.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress]
+        $BccNotfication,
+
+        [Parameter(Position = 9, Mandatory = $false, HelpMessage = "The address that gets all notifications instead of the mailbox.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress]
+        $RedirectRecipient,
+
+        [Parameter(Position = 10, Mandatory = $false, HelpMessage = "HTML template of the notification.")]
+        [System.String]
+        $HtmlTemplate
+    )
+
+    # Prepare the base Uri path.
+    $UriPath = "edit/quarantine"
+
+    # Prepare the request body.
+    $Body = @{
+        # Assign all mail addresses to the "items" attribute.
+        items = @()
+        attr  = @{
+            action = "settings"
+        }
+    }
+    if ($PSBoundParameters.ContainsKey('RetentionSize')) {
+        $Body.attr.retention_size = $RetentionSize
+    }
+    if ($PSBoundParameters.ContainsKey('MaxItemSize')) {
+        $Body.attr.max_size = $MaxItemSize
+    }
+    if ($PSBoundParameters.ContainsKey('MaxScore')) {
+        $Body.attr.max_score = $MaxScore
+    }
+    if ($PSBoundParameters.ContainsKey('MaxAge')) {
+        $Body.attr.max_age = $MaxAge
+    }
+    if ($PSBoundParameters.ContainsKey('ReleaseFormat')) {
+        $Body.attr.relase_format = $ReleaseFormat.ToLower()
+    }
+    if ($PSBoundParameters.ContainsKey('ExcludeDomain')) {
+        $Body.attr.exclude_domains = $ExcludeDomain
+    }
+    if ($PSBoundParameters.ContainsKey('Sender')) {
+        $Body.attr.sender = $Sender.Address
+    }
+    if ($PSBoundParameters.ContainsKey('Subject')) {
+        $Body.attr.subject = $Subject
+    }
+    if ($PSBoundParameters.ContainsKey('BccNotfication')) {
+        $Body.attr.bcc = $BccNotfication.Address
+    }
+    if ($PSBoundParameters.ContainsKey('RedirectRecipient')) {
+        $Body.attr.redirect = $RedirectRecipient.Address
+    }
+    if ($PSBoundParameters.ContainsKey('HtmlTemplate')) {
+        $Body.attr.html_tmlp = $HtmlTemplate
+    }
+    if ($PSBoundParameters.ContainsKey('HtmlTemplate')) {
+        $Body.attr.html_tmlp = $HtmlTemplate
+    }
+
+    if ($PSCmdlet.ShouldProcess("global quarantine settings.", "Update")) {
+        Write-MailcowHelperLog -Message "Updating global quarantine settings." -Level Information
+
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Return the result.
+        $Result
+    }
+}
+
+function Set-Group {
+    <#
+    .SYNOPSIS
+        Update one or more groups.
+
+    .DESCRIPTION
+        Update one or more groups.
+
+    .PARAMETER Id
+        The id of the group to update.
+
+    .PARAMETER Name
+        The name (unique per domain) of the new group.
+
+    .PARAMETER Description
+        A description for the new group.
+
+    .PARAMETER MailAddress
+        Full group email address.
+        If omitted, no mail address is assigned to the group.
+
+    .PARAMETER Member
+        The mail address of users to add as member to the new group.
+
+    .PARAMETER AddMember
+        The mail address of users to add as member to the group.
+
+    .PARAMETER RemoveMember
+        The mail address of users to remove as member from the group.
+
+    .PARAMETER GrantSendAsFor
+        Addresses (mailbox or alias) or domain the group members are allowed to send as.
+
+    .PARAMETER AllowMemberSendAsGroup
+        If specified, members are allowed to send as the group address.
+
+    .PARAMETER SogoVisible
+        If specified, show the group address as SOGo identity (requires AllowSendAs).
+
+    .PARAMETER Internal
+        If specified, only accept mail from senders of the group's domain.
+
+    .PARAMETER TemplateId
+        The mailbox template id to use.
+
+    .PARAMETER Priority
+        The group priority. Highest priority wins if a mailbox is in several groups with a template.
+
+    .PARAMETER Disable
+        If specified, create the group in disabled state.
+
+    .PARAMETER ReapplyTemplate
+        Apply the effective templates to all members again.
+
+    .EXAMPLE
+        Set-MHGroup -Id 10 -Description "Internal mail enabled group"
+
+        This changes the description for group with id 10.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-Group.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "The new name (unique per domain) of the group.")]
+        [ValidateLength(1, 100)]
+        [System.String]
+        $Name,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "A new description for the group.")]
+        [ValidateLength(1, 255)]
+        [System.String]
+        $Description,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "New full group address.")]
+        [System.Net.Mail.MailAddress]
+        $MailAddress,
+
+        [Parameter(Position = 4, Mandatory = $false, HelpMessage = "The mail address of users to set as member of the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Member,
+
+        [Parameter(Position = 5, Mandatory = $false, HelpMessage = "The mail address of users to add as member to the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $AddMember,
+
+        [Parameter(Position = 6, Mandatory = $false, HelpMessage = "The mail address of users to remove as member from the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $RemoveMember,
+
+        [Parameter(Position = 7, Mandatory = $false, HelpMessage = "Addresses (mailbox or alias) or @domain the members may send as.")]
+        [MailcowHelperArgumentCompleter($("Alias", "Domain", "Mailbox"))]
+        [System.String[]]
+        $GrantSendAsFor,
+
+        [Parameter(Position = 8, Mandatory = $false, HelpMessage = "Members are allowed to send as the group address.")]
+        [System.Management.Automation.SwitchParameter]
+        $AllowMemberSendAsGroup,
+
+        [Parameter(Position = 9, Mandatory = $false, HelpMessage = "Show the group address as SOGo identity (requires AllowSendAs).")]
+        [System.Management.Automation.SwitchParameter]
+        $SogoVisible,
+
+        [Parameter(Position = 10, Mandatory = $false, HelpMessage = "Only accept mail from senders of the group's domain.")]
+        [System.Management.Automation.SwitchParameter]
+        $Internal,
+
+        [Parameter(Position = 11, Mandatory = $false, HelpMessage = "The mailbox template id to use.")]
+        [System.Int32]
+        $TemplateId,
+
+        [Parameter(Position = 12, Mandatory = $false, HelpMessage = "The group priority. Highest priority wins if a mailbox is in several groups with a template.")]
+        [System.Int32]
+        $Priority,
+
+        [Parameter(Position = 13, Mandatory = $false, HelpMessage = "Set group to disabled state.")]
+        [System.Management.Automation.SwitchParameter]
+        $Disable,
+
+        [Parameter(Position = 14, Mandatory = $false, HelpMessage = "Apply the effective templates to all members again.")]
+        [System.Management.Automation.SwitchParameter]
+        $ReapplyTemplate
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        # Prepare the RequestUri path.
+        $RequestUriPath = $UriPath
+
+        # Prepare the request body.
+        $Body = @{
+            items = $Id
+            attr  = @{}
+        }
+
+        if ($PSBoundParameters.ContainsKey("Description")) {
+            if (-not [System.String]::IsNullOrEmpty($Description)) {
+                $Body.attr.description = $Description.Trim()
+            }
+        }
+        if ($PSBoundParameters.ContainsKey("MailAddress")) {
+            $Body.attr.address = $MailAddress.Address
+        }
+        if ($PSBoundParameters.ContainsKey("Member")) {
+            $Body.attr.members = foreach ($MemberItem in $Member) { $MemberItem.Address }
+        }
+        if ($PSBoundParameters.ContainsKey("AddMember")) {
+            $Body.attr.add_members = foreach ($AddMemberItem in $AddMember) { $AddMemberItem.Address }
+        }
+        if ($PSBoundParameters.ContainsKey("RemoveMember")) {
+            $Body.attr.remove_members = foreach ($RemoveMemberItem in $RemoveMember) { $RemoveMemberItem.Address }
+        }
+        if ($PSBoundParameters.ContainsKey("GrantSendAsFor")) {
+            $Body.attr.send_as = foreach ($GrantSendAsForItem in $GrantSendAsFor) { $GrantSendAsForItem.Address }
+        }
+        if ($PSBoundParameters.ContainsKey("AllowMemberSendAsGroup")) {
+            $Body.attr.sender_allowed = $AllowMemberSendAsGroup.IsPresent
+        }
+        if ($PSBoundParameters.ContainsKey("SogoVisible")) {
+            $Body.attr.sogo_visible = $SogoVisible.IsPresent
+        }
+        if ($PSBoundParameters.ContainsKey("Internal")) {
+            $Body.attr.internal = $Internal.IsPresent
+        }
+        if ($PSBoundParameters.ContainsKey("TemplateId")) {
+            $Body.attr.template_id = $TemplateId
+        }
+        if ($PSBoundParameters.ContainsKey("Priority")) {
+            $Body.attr.priority = $Priority
+        }
+        if ($PSBoundParameters.ContainsKey("Disable")) {
+            $Body.attr.active = $(-not $Disable.IsPresent)
+        }
+        if ($PSBoundParameters.ContainsKey("ReapplyTemplate")) {
+            $Body.attr.reapply_template = $(-not $ReapplyTemplate.IsPresent)
+        }
+
+        if ($PSCmdlet.ShouldProcess("group [$Id].", "Update")) {
+            Write-MailcowHelperLog -Message "Updating group [$($Id -join ",")]." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $RequestUriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
+        }
+    }
+}
+
+function Set-GroupImapPermission {
+    <#
+    .SYNOPSIS
+        Sets permission to access a mailbox using IMAP for a mailcow group.
+
+    .DESCRIPTION
+        Sets permission to access a mailbox using IMAP for a mailcow group.
+        Existing permissions are overwritten.
+
+    .PARAMETER Id
+        The id of the group for which to add permission.
+
+    .PARAMETER Owner
+        The mail address of the mailbox to grant access to for the group.
+
+    .PARAMETER Rights
+        The rights to grant on the mailbox to the group.
+        Allowed values are "Read", "Write", "Full".
+
+    .PARAMETER Subscribe
+        If specified, the IMAP folders are subscribed for the group members.
+
+    .EXAMPLE
+        Set-MHGroupImapPermission -Id 6 -Owner SharedMailbox@example.com -Rights Read -Subscribe
+
+        Sets read permission to the mailbox 'SharedMailbox@example.com' for the members of the group with ID 6.
+
+    .INPUTS
+        System.Int64
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-GroupImapPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The new name (unique per domain) of the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Owner,
+
+        [Parameter(Position = 2, Mandatory = $true, HelpMessage = "A new description for the group.")]
+        [ValidateSet("Read", "Write", "Full")]
+        [System.String]
+        $Rights,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Subscribe the mailbox folder for every group member.")]
+        [System.Management.Automation.SwitchParameter]
+        $Subscribe
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Prepare the request body.
+            $Body = @{
+                items = $Id
+                attr  = @{
+                    imap_grants = @()
+                }
+            }
+
+            foreach ($OwnerItem in $Owner) {
+                $Body.attr.imap_grants += @{
+                    owner     = $OwnerItem.Address
+                    rights    = $Rights.ToLower()
+                    subscribe = $Subscribe.IsPresent
+                }
+            }
+
+            if ($PSCmdlet.ShouldProcess("group [$Id].", "Update")) {
+                Write-MailcowHelperLog -Message "Updating group [$($Id -join ",")]." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Set-GroupSogoPermission {
+    <#
+    .SYNOPSIS
+        Sets (overwrites) permission to access a mailbox's calendar or contact folder a mailcow group.
+
+    .DESCRIPTION
+        Sets (overwrites) permission to access a mailbox's calendar or contact folder a mailcow group.
+
+    .PARAMETER Id
+        The id of the group for which to add permission.
+
+    .PARAMETER Owner
+        The mail address of the mailbox to grant access to for the group.
+
+    .PARAMETER Type
+        The item type.
+        Allowed values are "Calendar", "Contacts".
+
+    .PARAMETER Folder
+        The folder name.
+
+    .PARAMETER Access
+        The type of access to grant.
+        Allowed values are "Read", "Write".
+
+    .PARAMETER Subscribe
+        If specified, the SOGo folders are subscribed for the group members.
+
+    .EXAMPLE
+        Set-MHGroupSogoPermission -Id 6 -Owner SharedMailbox@example.com -Rights Read -Subscribe
+
+        Sets read permission to the mailbox 'SharedMailbox@example.com' for the members of the group with ID 6.
+        Any pre-existing permission granted for group with id 6 are overwritten.
+
+    .INPUTS
+        System.Int64
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-GroupSogoPermission.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param(
+        [Parameter(Position = 0, Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The id of the group to update.")]
+        [System.Int64[]]
+        $Id,
+
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The mail address of the mailbox to grant access to for the group.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [Alias("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Owner,
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "SOGo folder type.")]
+        [ValidateSet("Calendar", "Contacts")]
+        [System.String]
+        $Type = "calendar",
+
+        [Parameter(Position = 2, Mandatory = $false, HelpMessage = "SOGo folder id, max. 100 characters.")]
+        [ValidateLength(1, 100)]
+        [System.String]
+        $Folder = "personal",
+
+        [Parameter(Position = 2, Mandatory = $true, HelpMessage = "Access rights to sset on the folder the folder.")]
+        [ValidateSet("Read", "Write")]
+        [System.String]
+        $Access,
+
+        [Parameter(Position = 3, Mandatory = $false, HelpMessage = "Subscribe the mailbox folder for every group member.")]
+        [System.Management.Automation.SwitchParameter]
+        $Subscribe
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/mailbox-group"
+    }
+
+    process {
+        foreach ($IdItem in $Id) {
+            # Prepare the request body.
+            $Body = @{
+                items = $Id
+                attr  = @{
+                    sogo_grants = @()
+                }
+            }
+
+            foreach ($OwnerItem in $Owner) {
+                # Add any new grants to the list.
+                $Body.attr.sogo_grants += @{
+                    owner     = $OwnerItem.Address
+                    # Convert the string entered to PascalCase format because the API is case sensitive and
+                    # expects either exactly 'Calendar' or 'Contatcs'.
+                    type      = (Get-Culture).TextInfo.ToTitleCase($Type)
+                    folder    = $Folder.ToLower()
+                    access    = $Access.ToLower()
+                    subscribe = [System.Int16]$Subscribe.IsPresent
+                }
+            }
+
+            if ($PSCmdlet.ShouldProcess("group SOGo permssion [$Id].", "Update")) {
+                Write-MailcowHelperLog -Message "Updating SOGo permission for group [$($Id -join ",")]." -Level Information
 
                 # Execute the API call.
                 $InvokeMailcowApiRequestParams = @{
@@ -15035,7 +19390,7 @@ function Set-MailboxQuarantineNotificationCategory {
         Email:      diko@admins-little-helper.de
 
     .LINK
-        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotification.md
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-MailboxQuarantineNotificationCategory.md
     #>
 
     [OutputType([PSCustomObject])]
@@ -17841,14 +22196,11 @@ function Set-SyncJob {
     .DESCRIPTION
         Updates a sync job configuration on the mailcow server.
 
-    .PARAMETER JobId
+    .PARAMETER Id
         The ID number for the sync job to delete.
 
-    .PARAMETER Hostname
-        The hostname of the remote mail server from where to sync.
-
-    .PARAMETER Port
-        The IMAP port number on the remote mail server.
+    .PARAMETER SourceId
+        The ID number of the sync job source
 
     .PARAMETER Username
         The username for the login on the remote mail server.
@@ -17881,7 +22233,20 @@ function Set-SyncJob {
         Exclude objects (regex).
 
     .PARAMETER CustomParameter
-        Example: --some-param=xy --other-param=yx
+        Allowlisted imapsync options as a list of option/value pairs (must be an array).
+        'o' is the option name without leading dashes (see GET /api/v1/get/syncjob_options), 'v' the value.
+        The allowlist decides per option: true = a non-empty value is required,
+        false = flag without value (v must be empty), string = regular expression the whole value must match.
+        Options taking file paths are never allowed. Values are passed to imapsync as a single argument.
+
+    .PARAMETER Prio
+        Priority to run jobs.
+
+    .PARAMETER ResetLastRun
+        Resets last_run (job becomes due).
+
+    .PARAMETER ResetLastResult
+        Resets the last result.
 
     .PARAMETER DeleteDuplicatesOnDestination
         Delete duplicates on destination (--delete2duplicates). Default is enabled.
@@ -17908,7 +22273,9 @@ function Set-SyncJob {
         Enable or disable the sync job.
 
     .EXAMPLE
-        Set-MHSyncJob
+        Set-MHSyncJob -Id 3 -Interval 60
+
+        Sets sync job with id 3 to run every 60 minutes.
 
     .INPUTS
         System.Int32[]
@@ -17931,14 +22298,9 @@ function Set-SyncJob {
         [System.Int32]
         $Id,
 
-        [Parameter(Mandatory = $false, HelpMessage = "The hostname of the remote mail server from where to sync.")]
-        [System.String]
-        $Hostname,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The IMAP port number on the remote mail server.")]
-        [ValidateRange(1, 65535)]
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The ID number of the sync job source.")]
         [System.Int32]
-        $Port = 993,
+        $SourceId,
 
         [Parameter(Mandatory = $false, HelpMessage = "The username for the login on the remote mail server.")]
         [System.Net.Mail.MailAddress]
@@ -17947,11 +22309,6 @@ function Set-SyncJob {
         [Parameter(Mandatory = $false, HelpMessage = "The password for the login on the remote mail server.")]
         [System.Security.SecureString]
         $Password,
-
-        [Parameter(Mandatory = $false, HelpMessage = "The type of encryption to use for the remote mail server.")]
-        [ValidateSet("TLS", "SSL", "PLAIN")]
-        [System.String]
-        $Encryption = "TLS",
 
         [Parameter(Mandatory = $false, HelpMessage = "Interval in minutes for checking the remote mailbox.")]
         [ValidateRange(0, 43800)]
@@ -17986,9 +22343,21 @@ function Set-SyncJob {
         [System.String]
         $ExcludeObjectsRegex = "(?i)spam|(?i)junk",
 
-        [Parameter(Mandatory = $false, HelpMessage = "Example: --some-param=xy --other-param=yx")]
-        [System.String]
+        [Parameter(Mandatory = $false, HelpMessage = "Allowlisted imapsync options as a list of option/value pairs")]
+        [PSObject[]]
         $CustomParameter,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Priority to run jobs.")]
+        [System.Byte]
+        $Prio,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Resets last_run (job becomes due).")]
+        [System.Management.Automation.SwitchParameter]
+        $ResetLastRun,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Resets the last result.")]
+        [System.Management.Automation.SwitchParameter]
+        $ResetLastResult,
 
         [Parameter(Mandatory = $false, Helpmessage = "Delete duplicates on destination (--delete2duplicates). Default is enabled.")]
         [System.Management.Automation.SwitchParameter]
@@ -18042,20 +22411,11 @@ function Set-SyncJob {
         }
 
         # Set values based on what was provided by parameters.
-        if ($PSBoundParameters.ContainsKey("Hostname")) {
-            $Body.attr.host1 = $Hostname.Trim()
-        }
-        if ($PSBoundParameters.ContainsKey("Port")) {
-            $Body.attr.port1 = $Port.ToString()
-        }
         if ($PSBoundParameters.ContainsKey("Username")) {
             $Body.attr.user1 = $Username.Address
         }
         if ($PSBoundParameters.ContainsKey("Password")) {
             $Body.attr.password1 = $Password | ConvertFrom-SecureString -AsPlainText
-        }
-        if ($PSBoundParameters.ContainsKey("Encryption")) {
-            $Body.attr.enc1 = $Encryption.ToUpper() # must be upper case, because otherwise "access_denied" is returned.
         }
         if ($PSBoundParameters.ContainsKey("Interval")) {
             $Body.attr.mins_interval = $Interval.ToString()
@@ -18079,7 +22439,16 @@ function Set-SyncJob {
             $Body.attr.subfolder2 = $TargetSubfolder.Trim()
         }
         if ($PSBoundParameters.ContainsKey("CustomParameter")) {
-            $Body.attr.custom_params = $CustomParameter.Trim()
+            $Body.attr.custom_params = $CustomParameter
+        }
+        if ($PSBoundParameters.ContainsKey("Prio")) {
+            $Body.attr.prio = $Prio
+        }
+        if ($PSBoundParameters.ContainsKey("ResetLastRun")) {
+            $Body.attr.last_run = if ($ResetLastRun.IsPresent) { "reset" }
+        }
+        if ($PSBoundParameters.ContainsKey("ResetLastResult")) {
+            $Body.attr.success = if ($ResetLastResult.IsPresent) { "reset" }
         }
         if ($PSBoundParameters.ContainsKey("Enable")) {
             $Body.attr.active = if ($Enable.IsPresent) { "1" } else { "0" }
@@ -18108,6 +22477,370 @@ function Set-SyncJob {
 
         if ($PSCmdlet.ShouldProcess("Update sync job id [$($Id -join ",")].", "Update")) {
             Write-MailcowHelperLog -Message "Updating sync job id [$($Id -join ",")]." -Level Information
+
+            # Execute the API call.
+            $InvokeMailcowApiRequestParams = @{
+                UriPath = $RequestUriPath
+                Method  = "POST"
+                Body    = $Body
+            }
+            $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+            # Return the result.
+            $Result
+        }
+    }
+}
+
+function Set-SyncJobSetting {
+    <#
+    .SYNOPSIS
+        Updates global sync job settings on the mailcow server.
+
+    .DESCRIPTION
+        Updates global sync job settings on the mailcow server.
+
+    .PARAMETER MaxParallel
+        The number of imapsync processes that may run concurrently.
+
+    .PARAMETER MaxKbPerSec
+        The per-process bandwidth cap in KB/s (0 = unlimited).
+
+    .EXAMPLE
+        Set-MHSyncJobSetting -MaxParallel 32 -MaxKbPerSec 2048
+
+        This will set the imap sync job setting to run maximum 32 jobs in parallel and maxium 2 Mbit/s per process.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-SyncJobSetting.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Position = 0, Mandatory = $false, HelpMessage = "The number of imapsync processes that may run concurrently.")]
+        [ValidateRange(0, 32)]
+        [System.Byte]
+        $MaxParallel,
+
+        [Parameter(Position = 1, Mandatory = $false, HelpMessage = "The per-process bandwidth cap in KB/s (0 = unlimited).")]
+        [ValidateRange(0, 10485760)]
+        [System.Int32]
+        $MaxKbPerSec
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/imapsync_settings"
+    }
+
+    process {
+        # Prepare the request body.
+        $Body = @{
+            # Assign all mail addresses to the "items" attribute.
+            attr = @{}
+        }
+        if ($PSBoundParameters.ContainsKey("MaxParallel")) {
+            $Body.attr.max_parallel = $MaxParallel
+        }
+
+        if ($PSBoundParameters.ContainsKey("MaxKbPerSec")) {
+            $Body.attr.max_kb_per_second = $MaxKbPerSec
+        }
+
+        if ((-not $PSBoundParameters.ContainsKey("MaxParallel")) -and (-not $PSBoundParameters.ContainsKey("MaxKbPerSec"))) {
+            Write-MailcowHelperLog -Message "No parameter specified." -Level Warning
+        }
+        else {
+            if ($PSCmdlet.ShouldProcess("mailcow imapsync settings.", "Update")) {
+                Write-MailcowHelperLog -Message "Updating imap sync settings." -Level Information
+
+                # Execute the API call.
+                $InvokeMailcowApiRequestParams = @{
+                    UriPath = $UriPath
+                    Method  = "POST"
+                    Body    = $Body
+                }
+                $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+                # Return the result.
+                $Result
+            }
+        }
+    }
+}
+
+function Set-SyncJobSource {
+    <#
+    .SYNOPSIS
+        Updates a sync job source configuration on the mailcow server.
+
+    .DESCRIPTION
+        Updates a sync job source configuration on the mailcow server.
+
+    .PARAMETER Id
+        The ID number for the sync job source to update.
+
+    .PARAMETER Name
+        The name of the sync job source.
+
+    .PARAMETER Description
+        Free text shown in the UI, max. 255 characters.
+
+    .PARAMETER Hostname
+        The hostname of the remote mail server from where to sync
+
+    .PARAMETER Port
+        The IMAP port number on the remote mail server.
+
+    .PARAMETER Encryption
+        The type of encryption to use for the remote mail server.
+
+    .PARAMETER SkipVerifyCert
+        If specified, disables the server certificate check.
+
+    .PARAMETER AuthenticationType
+        Authentication mechanism.
+
+    .PARAMETER OAuthFlow
+        XOAUTH2 grant type.
+
+    .PARAMETER OAuthAuthorizeEndpoint
+        Authorize URL, required for authorization_code. Must be an https:// URL without credentials and with a valid hostname.
+
+    .PARAMETER OAuthTokenEndpoint
+        Token URL, required for XOAUTH2. Must be an https:// URL without credentials and with a valid hostname.
+
+    .PARAMETER OAuthUserinfoEndpoint
+        Optional identity endpoint for authorization_code (used when the token response has no usable id_token). Must be an https:// URL without credentials and with a valid hostname.
+
+    .PARAMETER OAuthClientId
+        OAuth2 client id, required for XOAUTH2.
+
+    .PARAMETER OAuthClientSecret
+        OAuth2 client secret.
+
+    .PARAMETER OAuthScope
+        OAuth2 scope, required for XOAUTH2.
+
+    .PARAMETER OAuthExtraParams
+        Optional extra token request parameters
+
+    .PARAMETER Scope
+        The target scope.
+
+    .PARAMETER Domain
+        The name of the domain when scope is domain.
+
+    .PARAMETER Mailbox
+        The mail address of the mailbox when scope is user.
+
+    .PARAMETER Enable
+        Enable or disable the sync job source.
+
+    .EXAMPLE
+        Set-MHSyncJobSource -Id 3 -Port 993 -SkipVerifyCert
+
+        Sets port to number 993 and enables to skip certificate checks for the sync job source with id 3.
+
+    .INPUTS
+        System.Int32[]
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Set-SyncJobSource.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true, HelpMessage = "The ID number for the sync job to update.")]
+        [System.Int32]
+        $Id,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The name of the sync job source.")]
+        [ValidateLength(1, 100)]
+        [System.String]
+        $Name,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Free text shown in the UI, max. 255 characters.")]
+        [ValidateLength(1, 255)]
+        [System.String]
+        $Description,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The hostname of the remote mail server from where to sync.")]
+        [ValidateLength(1, 253)]
+        [System.String]
+        $Hostname,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The IMAP port number on the remote mail server.")]
+        [ValidateRange(1, 65535)]
+        [System.Int32]
+        $Port = 993,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The type of encryption to use for the remote mail server.")]
+        [ValidateSet("TLS", "SSL", "PLAIN")]
+        [System.String]
+        $Encryption = "TLS",
+
+        [Parameter(Mandatory = $false, Helpmessage = "If specified, disables the server certificate check.")]
+        [System.Management.Automation.SwitchParameter]
+        $SkipVerifyCert,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Authentication mechanism.")]
+        [ValidateSet("PLAIN", "LOGIN", "CRAM-MD5", "XOAUTH2")]
+        [System.String]
+        $AuthenticationType = "LOGIN",
+
+        [Parameter(Mandatory = $false, HelpMessage = "XOAUTH2 grant type.")]
+        [ValidateSet("client_credentials", "authorization_code")]
+        [System.String]
+        $OAuthFlow = "client_credentials",
+
+        [Parameter(Mandatory = $false, HelpMessage = "Authorize URL, required for authorization_code. Must be an https:// URL without credentials and with a valid hostname.")]
+        [System.Uri]
+        $OAuthAuthorizeEndpoint,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Token URL, required for XOAUTH2. Must be an https:// URL without credentials and with a valid hostname.")]
+        [System.Uri]
+        $OAuthTokenEndpoint,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Optional identity endpoint for authorization_code (used when the token response has no usable id_token). Must be an https:// URL without credentials and with a valid hostname.")]
+        [System.Uri]
+        $OAuthUserinfoEndpoint,
+
+        [Parameter(Mandatory = $false, HelpMessage = "OAuth2 client id, required for XOAUTH2.")]
+        [System.String]
+        $OAuthClientId,
+
+        [Parameter(Mandatory = $false, HelpMessage = "OAuth2 client secret.")]
+        [System.Security.SecureString]
+        $OAuthClientSecret,
+
+        [Parameter(Mandatory = $false, HelpMessage = "OAuth2 scope, required for XOAUTH2.")]
+        [System.String]
+        $OAuthScope,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Optional extra token request parameters.")]
+        [System.Collections.Hashtable]
+        $OAuthExtraParams,
+
+        [Parameter(Mandatory = $false, HelpMessage = "The target scope.")]
+        [ValidateSet("All", "Domain", "User")]
+        [System.String]
+        $Scope = "All",
+
+        [Parameter(Mandatory = $false, HelpMessage = "The name of the domain when scope is domain.")]
+        [MailcowHelperArgumentCompleter("Domain")]
+        [System.String[]]
+        $Domain,
+
+        [Parameter(Mandatory = $false, ValueFromPipeline = $true, HelpMessage = "The mail address of the mailbox when scope is user.")]
+        [MailcowHelperArgumentCompleter("Mailbox")]
+        [System.Net.Mail.MailAddress[]]
+        $Mailbox,
+
+        [Parameter(Mandatory = $false, HelpMessage = "Enable or disable the sync job.")]
+        [System.Management.Automation.SwitchParameter]
+        $Enable
+    )
+
+    begin {
+        # Prepare the base Uri path.
+        $UriPath = "edit/syncjob_source"
+    }
+
+    process {
+        # Prepare the RequestUri path.
+        $RequestUriPath = $UriPath
+
+        # Get the current SyncJob by the specified id value.
+        $SyncJobSourceConfiguration = Get-SyncJobSource -Verbose | Where-Object { $_.id -eq $Id }
+
+        # Prepare the request body.
+        $Body = @{
+            items = $Id
+            attr  = $SyncJobSourceConfiguration
+        }
+
+        # Set values based on what was provided by parameters.
+        if ($PSBoundParameters.ContainsKey("Name")) {
+            $Body.attr.name = $Name.Trim()
+        }
+        if ($PSBoundParameters.ContainsKey("Description")) {
+            $Body.attr.description = $Description.Trim()
+        }
+        if ($PSBoundParameters.ContainsKey("Hostname")) {
+            $Body.attr.host = $Hostname.Trim()
+        }
+        if ($PSBoundParameters.ContainsKey("Port")) {
+            $Body.attr.port = $Port.ToString()
+        }
+        if ($PSBoundParameters.ContainsKey("Encryption")) {
+            $Body.attr.enc = $Encryption.ToUpper() # must be upper case, because otherwise "access_denied" is returned.
+        }
+        if ($PSBoundParameters.ContainsKey("SkipVerifyCert")) {
+            $Body.attr.verify_cert = if ( $SkipVerifyCert.IsPresent) { "0" } else { "1" }
+        }
+        if ($PSBoundParameters.ContainsKey("AuthenticationType")) {
+            $Body.attr.auth_type = $AuthenticationType
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthFlow")) {
+            $Body.attr.oauth_flow = $OAuthFlow
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthAuthorizeEndpoint")) {
+            $Body.attr.oauth_authorize_endpoint = $OAuthAuthorizeEndpoint
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthTokenEndpoint")) {
+            $Body.attr.oauth_token_endpoint = $OAuthTokenEndpoint
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthUserinfoEndpoint")) {
+            $Body.attr.oauth_userinfo_endpoint = $OAuthUserinfoEndpoint
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthClientId")) {
+            $Body.attr.oauth_client_id = $OAuthClientId
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthClientSecret")) {
+            $Body.attr.oauth_client_secret = $OAuthClientSecret | ConvertFrom-SecureString -AsPlainText
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthScope")) {
+            $Body.attr.oauth_scope = $OAuthScope
+        }
+        if ($PSBoundParameters.ContainsKey("OAuthExtraParams")) {
+            $Body.attr.oauth_extra_params = $OAuthExtraParams
+        }
+        if ($PSBoundParameters.ContainsKey("Scope")) {
+            $Body.attr.scope = $Scope
+        }
+        if ($PSBoundParameters.ContainsKey("Domain")) {
+            $Body.attr.domains = $Domain
+        }
+        if ($PSBoundParameters.ContainsKey("Mailbox")) {
+            $Body.attr.users = foreach ($Item in $Mailbox) { $Item.Address }
+        }
+        if ($PSBoundParameters.ContainsKey("Enable")) {
+            $Body.attr.active = $Enable.IsPresent
+        }
+
+        if ($PSCmdlet.ShouldProcess("[$($Id -join ",")].", "Update sync job source")) {
+            Write-MailcowHelperLog -Message "Updating sync job id [$($Id -join ",")]." -Level Information
+
             # Execute the API call.
             $InvokeMailcowApiRequestParams = @{
                 UriPath = $RequestUriPath
@@ -18222,6 +22955,57 @@ function Set-TlsPolicyMap {
     }
 }
 
+function Test-IdentityProvider {
+    <#
+    .SYNOPSIS
+        Tests the connection to the configured identity-provider using the stored data.
+
+    .DESCRIPTION
+        Tests the connection to the configured identity-provider using the stored data.
+
+    .EXAMPLE
+        Test-MHIdentityProvider
+
+        Tests the connection to the configured identity-provider using the stored data.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Test-IdentityProvider.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding()]
+    param()
+
+    # Prepare the base Uri path.
+    $UriPath = "edit/identity-provider-test"
+
+    # Prepare the request body.
+    $Body = (Get-MHIdentityProvider -Raw)
+
+    Write-MailcowHelperLog -Message "Test identity-provider connection using current settings for authsource [$($Body.authsource)]." -Level Information
+
+    # Execute the API call.
+    $InvokeMailcowApiRequestParams = @{
+        UriPath = $UriPath
+        Method  = "POST"
+        Body    = $Body
+    }
+    $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+    # Return the result.
+    $Result
+}
+
 function Test-MailboxPushover {
     <#
     .SYNOPSIS
@@ -18297,10 +23081,79 @@ function Test-MailboxPushover {
     }
 }
 
+function Update-Fail2BanUrl {
+    <#
+    .SYNOPSIS
+        Updates the fail2ban banlist URL.
+
+    .DESCRIPTION
+        Updates the fail2ban banlist URL.
+        Gives the banlist URL /f2b-banlist?id=<banlist_id> a new random ID; the old URL stops working.
+
+    .EXAMPLE
+        Update-MHFail2BanUrl
+
+        Gives the banlist URL /f2b-banlist?id=<banlist_id> a new random ID; the old URL stops working.
+
+    .INPUTS
+        Nothing
+
+    .OUTPUTS
+        PSCustomObject
+
+    .NOTES
+        Author:     Dieter Koch
+        Email:      diko@admins-little-helper.de
+
+    .LINK
+        https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Update-Fail2BanUrl.md
+    #>
+
+    [OutputType([PSCustomObject])]
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+    param()
+
+    # Prepare the base Uri path.
+    $UriPath = "edit/fail2ban/banlist"
+
+    # First get the current Fail2Ban config.
+    $CurrentConfig = Get-Fail2BanConfig -Raw
+    Write-MailcowHelperLog -Message "Current banlist id [$($CurrentConfig.banlist_id)]." -Level Information
+
+    # Prepare the request body.
+    $Body = @{
+        items = @(
+            $CurrentConfig.banlist_id
+        )
+    }
+
+    if ($PSCmdlet.ShouldProcess("mailcow fail2ban banlist id.", "Update")) {
+        Write-MailcowHelperLog -Message "Updating mailcow fail2ban banlist id." -Level Information
+        # Execute the API call.
+        $InvokeMailcowApiRequestParams = @{
+            UriPath = $UriPath
+            Method  = "POST"
+            Body    = $Body
+        }
+        $Result = Invoke-MailcowApiRequest @InvokeMailcowApiRequestParams
+
+        # Get the new Fail2Ban config.
+        $NewConfig = Get-Fail2BanConfig -Raw
+        Write-MailcowHelperLog -Message "New banlist id [$($NewConfig.banlist_id)]." -Level Information
+
+        # Return the result.
+        $Result
+    }
+}
+
 
 
 $FunctionList = @(
+    "Add-GroupImapPermission",
+    "Add-GroupSogoPermission",
     "Clear-EasCache",
+    "Clear-MailboxLoginHistory",
+    "Clear-MailboxSogoProfile",
     "Clear-Queue",
     "Connect-Mailcow",
     "Copy-DkimKey",
@@ -18313,6 +23166,7 @@ $FunctionList = @(
     "Get-AliasDomain",
     "Get-AliasMail",
     "Get-AliasTimeLimited",
+    "Get-ApiKey",
     "Get-AppPassword",
     "Get-BanList",
     "Get-DkimKey",
@@ -18322,9 +23176,17 @@ $FunctionList = @(
     "Get-DomainTemplate",
     "Get-Fail2BanConfig",
     "Get-ForwardingHost",
+    "Get-GlobalFilterPreset",
+    "Get-Group",
+    "Get-GroupImapPermission",
+    "Get-GroupMemberShip",
+    "Get-GroupSogoPermission",
+    "Get-IdentityLink",
     "Get-IdentityProvider",
+    "Get-IdentityProviderSyncStatus",
     "Get-Log",
     "Get-Mailbox",
+    "Get-MailboxAntiSpamPolicy",
     "Get-MailboxLastLogin",
     "Get-MailboxSpamScore",
     "Get-MailboxTemplate",
@@ -18338,20 +23200,30 @@ $FunctionList = @(
     "Get-Resource",
     "Get-RoutingRelayHost",
     "Get-RoutingTransport",
+    "Get-RspamdAction",
     "Get-RspamdSetting",
     "Get-SieveFilter",
     "Get-SieveGlobalFilter",
     "Get-Status",
     "Get-SyncJob",
+    "Get-SyncJobOption",
+    "Get-SyncJobSetting",
+    "Get-SyncJobSource",
     "Get-TlsPolicyMap",
+    "Import-DkimKey",
     "Initialize-MailcowHelperSession",
+    "Invoke-IdentityProviderSync",
     "Invoke-MailcowApiRequest",
+    "Invoke-QuarantineItemAction",
+    "Invoke-SyncJob",
+    "Invoke-SyncJobTokenRefresh",
     "New-AddressRewriteBccMap",
     "New-AddressRewriteRecipientMap",
     "New-Admin",
     "New-AliasDomain",
     "New-AliasMail",
     "New-AliasTimeLimited",
+    "New-ApiKey",
     "New-AppPassword",
     "New-DkimKey",
     "New-Domain",
@@ -18359,7 +23231,9 @@ $FunctionList = @(
     "New-DomainAntiSpamPolicy",
     "New-DomainTemplate",
     "New-ForwardingHost",
+    "New-Group",
     "New-Mailbox",
+    "New-MailboxAntiSpamPolicy",
     "New-MailboxTemplate",
     "New-MtaSts",
     "New-OauthClient",
@@ -18369,6 +23243,7 @@ $FunctionList = @(
     "New-RspamdSetting",
     "New-SieveFilter",
     "New-SyncJob",
+    "New-SyncJobSource",
     "New-TlsPolicyMap",
     "Remove-AddressRewriteBccMap",
     "Remove-AddressRewriteRecipientMap",
@@ -18376,6 +23251,7 @@ $FunctionList = @(
     "Remove-AliasDomain",
     "Remove-AliasMail",
     "Remove-AliasTimeLimited",
+    "Remove-ApiKey",
     "Remove-AppPassword",
     "Remove-DkimKey",
     "Remove-Domain",
@@ -18384,7 +23260,12 @@ $FunctionList = @(
     "Remove-DomainTag",
     "Remove-DomainTemplate",
     "Remove-ForwardingHost",
+    "Remove-Group",
+    "Remove-GroupImapPermission",
+    "Remove-GroupSogoPermission",
+    "Remove-IdentityProviderConfig",
     "Remove-Mailbox",
+    "Remove-MailboxAntiSpamPolicy",
     "Remove-MailboxTag",
     "Remove-MailboxTemplate",
     "Remove-OauthClient",
@@ -18397,13 +23278,17 @@ $FunctionList = @(
     "Remove-RspamdSetting",
     "Remove-SieveFilter",
     "Remove-SyncJob",
+    "Remove-SyncJobSource",
     "Remove-TlsPolicyMap",
+    "Rename-IdentityLink",
+    "Rename-Mailbox",
     "Set-AddressRewriteBccMap",
     "Set-AddressRewriteRecipientMap",
     "Set-Admin",
     "Set-AliasDomain",
     "Set-AliasMail",
     "Set-AliasTimeLimited",
+    "Set-ApiKey",
     "Set-AppPassword",
     "Set-Domain",
     "Set-DomainAdmin",
@@ -18412,6 +23297,10 @@ $FunctionList = @(
     "Set-DomainTemplate",
     "Set-Fail2BanConfig",
     "Set-ForwardingHost",
+    "Set-GlobalQuarantineSetting",
+    "Set-Group",
+    "Set-GroupImapPermission",
+    "Set-GroupSogoPermission",
     "Set-IdPGenericOIDC",
     "Set-IdPKeycloak",
     "Set-IdpLdap",
@@ -18439,8 +23328,12 @@ $FunctionList = @(
     "Set-SieveFilter",
     "Set-SieveGlobalFilter",
     "Set-SyncJob",
+    "Set-SyncJobSetting",
+    "Set-SyncJobSource",
     "Set-TlsPolicyMap",
-    "Test-MailboxPushover"
+    "Test-IdentityProvider",
+    "Test-MailboxPushover",
+    "Update-Fail2BanUrl"
 )
 
 foreach ($Function in $FunctionList) {

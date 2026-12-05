@@ -52,7 +52,7 @@ function Get-Status {
     [CmdletBinding()]
     param(
         [Parameter(Position = 0, Mandatory = $false, HelpMessage = "The area for which to get status information.")]
-        [ValidateSet("Containers", "Host", "Version", "Vmail")]
+        [ValidateSet("Containers", "Host", "PublicIP", "Version", "Vmail")]
         [System.String]
         $Status = "Version",
 
@@ -65,7 +65,17 @@ function Get-Status {
     $UriPath = "get/status/"
 
     # Build full Uri.
-    $RequestUriPath = $UriPath + $Status.ToLower()
+    switch ($Status) {
+        "PublicIP" {
+            # Append the correct Uri for getting the public ip.
+            $RequestUriPath = $UriPath + "host/ip"
+            break
+        }
+        default {
+            # Simply use the value of $Status as lowercase string.
+            $RequestUriPath = $UriPath + $Status.ToLower()
+        }
+    }
 
     # Execute the API call.
     $Result = Invoke-MailcowApiRequest -UriPath $RequestUriPath
@@ -83,10 +93,25 @@ function Get-Status {
             else {
                 # Prepare the result in a custom format.
                 $ConvertedResult = foreach ($Item in $Result) {
+                    # Decide about which color to use for the state value.
+                    switch ($Item.state) {
+                        "running" {
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
+                            break
+                        }
+                        "exited" {
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
+                            break
+                        }
+                        default {
+                            $ColorFormat = "{0}"
+                        }
+                    }
+
                     $ConvertedItem = [PSCustomObject]@{
                         Type      = $Item.type
                         Container = $Item.container
-                        State     = $Item.state
+                        State     = $ColorFormat -f $Item.state
                         StartedAt = if ($Item.started_at) { (Get-Date -Date $Item.started_at) }
                         Image     = $Item.image
                     }
@@ -123,6 +148,29 @@ function Get-Status {
                         BootUpTime         = $BootUptIme
                         SystemTime         = $Item.system_time
                         Architecture       = $Item.architecture
+                    }
+                    $ConvertedItem.PSObject.TypeNames.Insert(0, "MHStatus$Status")
+                    $ConvertedItem
+                }
+                # Return the result in custom format.
+                $ConvertedResult
+            }
+
+            break
+        }
+        "PublicIP" {
+            # Return result.
+            if ($Raw.IsPresent) {
+                # Return the result in raw format.
+                $Result
+            }
+            else {
+                # Prepare the result in a custom format.
+                $ConvertedResult = foreach ($Item in $Result) {
+                    # Build the custom object.
+                    $ConvertedItem = [PSCustomObject]@{
+                        IPv4 = $Item.ipv4
+                        IPv6 = $Item.ipv6
                     }
                     $ConvertedItem.PSObject.TypeNames.Insert(0, "MHStatus$Status")
                     $ConvertedItem
@@ -179,7 +227,6 @@ function Get-Status {
             }
             break
         }
-
         default {
             # Should never reach this point.
             Write-MailcowHelperLog -Message "Error - unknown status type defined!" -Level Errors

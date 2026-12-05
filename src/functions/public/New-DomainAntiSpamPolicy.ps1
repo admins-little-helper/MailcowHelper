@@ -11,7 +11,7 @@ function New-DomainAntiSpamPolicy {
         Allows to specify multiple domain names.
 
     .PARAMETER From
-        The from email address or domain.
+        The from email address, domain or pattern
 
     .PARAMETER ListType
         Add the specified from address either to the whitelist or blacklist.
@@ -43,7 +43,7 @@ function New-DomainAntiSpamPolicy {
         [System.String[]]
         $Domain,
 
-        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The from email address or domain.")]
+        [Parameter(Position = 1, Mandatory = $true, HelpMessage = "The from email address, domain or pattern.")]
         [System.String]
         $From,
 

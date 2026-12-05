@@ -1,0 +1,64 @@
+﻿---
+external help file: MailcowHelper-help.xml
+Module Name: MailcowHelper
+online version: https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Test-IdentityProvider.md
+schema: 2.0.0
+---
+
+# Test-MHIdentityProvider
+
+## SYNOPSIS
+Tests the connection to the configured identity-provider using the stored data.
+
+## SYNTAX
+
+```
+Test-MHIdentityProvider [-ProgressAction <ActionPreference>] [<CommonParameters>]
+```
+
+## DESCRIPTION
+Tests the connection to the configured identity-provider using the stored data.
+
+## EXAMPLES
+
+### EXAMPLE 1
+```
+Test-MHIdentityProvider
+```
+
+Tests the connection to the configured identity-provider using the stored data.
+
+## PARAMETERS
+
+### -ProgressAction
+{{ Fill ProgressAction Description }}
+
+```yaml
+Type: ActionPreference
+Parameter Sets: (All)
+Aliases: proga
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### CommonParameters
+This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
+
+## INPUTS
+
+### Nothing
+## OUTPUTS
+
+### PSCustomObject
+## NOTES
+Author:     Dieter Koch
+Email:      diko@admins-little-helper.de
+
+## RELATED LINKS
+
+[https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Test-IdentityProvider.md](https://github.com/admins-little-helper/MailcowHelper/blob/main/docs/help/Test-IdentityProvider.md)
+

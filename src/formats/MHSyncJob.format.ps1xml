@@ -21,7 +21,7 @@
                         <Alignment>Left</Alignment>
                     </TableColumnHeader>
                     <TableColumnHeader>
-                        <Label>SourceAccout</Label>
+                        <Label>SourceID</Label>
                         <Alignment>Left</Alignment>
                     </TableColumnHeader>
                     <TableColumnHeader>
@@ -59,7 +59,7 @@
                                 <PropertyName>Subfolder</PropertyName>
                             </TableColumnItem>
                             <TableColumnItem>
-                                <PropertyName>SourceAccout</PropertyName>
+                                <PropertyName>SourceID</PropertyName>
                             </TableColumnItem>
                             <TableColumnItem>
                                 <PropertyName>SourceHost</PropertyName>

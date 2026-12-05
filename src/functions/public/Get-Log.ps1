@@ -80,16 +80,7 @@ function Get-Log {
     }
     else {
         $i = 0
-        $FormatColors = @{
-            RedWhite = "`e[41m{0}`e[0m" # Red background, white foreground
-            DarkRed  = "`e[91m{0}`e[0m"
-            Red      = "`e[31m{0}`e[0m"
-            Yellow   = "`e[33m{0}`e[0m"
-            Blue     = "`e[34m{0}`e[0m"
-            Cyan     = "`e[36m{0}`e[0m"
-            Green    = "`e[32m{0}`e[0m"
-            Magenta  = "`e[35m{0}`e[0m"
-        }
+
         switch ($Logtype) {
             "Acme" {
                 # Prepare the result in custom format.
@@ -156,23 +147,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "err" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warning" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -201,23 +192,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "err" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warning" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -246,24 +237,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "error" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warn" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -292,23 +282,23 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "error" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warn" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -411,7 +401,7 @@ function Get-Log {
                         HamCount              = $Item.ham_count
                         Connections           = $Item.connections
                         ControlConnections    = $item.control_connections
-                        PoolsAllocated        = $item.pools_allocated 
+                        PoolsAllocated        = $item.pools_allocated
                         PoolsFreed            = $item.pools_freed
                         BytesAllocated        = $item.bytes_allocated
                         ChunksAllocated       = $item.chunks_allocated
@@ -455,27 +445,27 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.priority) {
                         "crit" {
-                            $ColorFormat = $FormatColors.RedWhite
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.RedWhite
                             break
                         }
                         "err" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "warning" {
-                            $ColorFormat = $FormatColors.Yellow
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Yellow
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "notice" {
-                            $ColorFormat = $FormatColors.Cyan
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Cyan
                             break
                         }
                         "debug" {
-                            $ColorFormat = $FormatColors.Magenta
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Magenta
                             break
                         }
                         default {
@@ -505,15 +495,15 @@ function Get-Log {
                 $ConvertedResult = foreach ($Item in $Result) {
                     switch ($Item.type) {
                         "danger" {
-                            $ColorFormat = $FormatColors.DarkRed
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.DarkRed
                             break
                         }
                         "success" {
-                            $ColorFormat = $FormatColors.Green
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Green
                             break
                         }
                         "info" {
-                            $ColorFormat = $FormatColors.Cyan
+                            $ColorFormat = $Script:MailcowHelper.FormatColors.Cyan
                             break
                         }
                         default {
